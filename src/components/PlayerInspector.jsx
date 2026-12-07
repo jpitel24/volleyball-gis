@@ -59,7 +59,10 @@ export default function PlayerInspector({ p, onClose, nSets, categoryPgisTables 
       ? computePGIS(c.gisNeutral, p.position, nSets, categoryPgisTables[c.key])
       : null,
   }));
-  const maxGis = Math.max(...cats.map(c => c.gis), 0.01);
+  // (maxGis used to drive the per-category bar, but it made each bar a
+   // relative-contribution signal that fought the pGIS number right next
+   // to it. Bars now reflect pGIS directly — 0-10 — so bar and number
+   // tell the same story.)
 
   const [, tc]         = gisTier(p.gis);
   const pc             = posColor(p.position);
@@ -113,7 +116,7 @@ export default function PlayerInspector({ p, onClose, nSets, categoryPgisTables 
               <div className="modal-cat-bar-track">
                 <div
                   className="modal-cat-bar-fill"
-                  style={{ width: `${Math.min((c.gis / maxGis) * 100, 100).toFixed(1)}%` }}
+                  style={{ width: `${c.pGIS != null ? Math.min(Math.max((c.pGIS / 10) * 100, 0), 100).toFixed(1) : '0'}%` }}
                 />
               </div>
             </div>

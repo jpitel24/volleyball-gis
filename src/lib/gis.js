@@ -205,6 +205,11 @@ export function normaliseTeamName(name) {
 
 export function seasonFromGameId(gameId) {
   const id = parseInt(gameId);
+  // Thresholds are the lowest observed contest IDs for each fall season.
+  // Keep in sync as new years are added — a missing bucket silently
+  // routes current-year games to the previous year's RPI table, which
+  // scrambles opponent ranks and modifiers across the whole game report.
+  if (id >= 6583616) return '2026';
   if (id >= 6479114) return '2025';
   if (id >= 6326102) return '2024';
   if (id >= 6173797) return '2023';

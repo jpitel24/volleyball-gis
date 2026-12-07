@@ -152,7 +152,11 @@ def load_top_n_sets(path: Path, n: int = 100) -> dict[str, set[str]]:
 
 
 def safe_int(v) -> int:
-    try: return int(v)
+    # Go via float so float-stringified cells ("9.0", written when pandas
+    # upcasts a column that has any NaN) parse correctly. int("9.0")
+    # raises ValueError and would silently zero out every value in a
+    # float-typed column (notably RetAtt, SetAtt, SetErr, ServeAtt).
+    try: return int(float(v))
     except (ValueError, TypeError): return 0
 
 

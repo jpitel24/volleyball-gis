@@ -114762,6 +114762,51 @@ Season,Date,ContestID,Team,Conference,Opponent Team,Opponent Conference,Location
 2026-2027,2026-12-03,6678320,Pittsburgh,ACC,Coppin St.,MEAC,Neutral,25,Haiti Tautua'a,S,2,0,0,1,0.0,6,0,0,2,0.0,0,0,0,0,0.0,0,0.0,11.0,2.0,0
 2026-2027,2026-12-03,6678320,Pittsburgh,ACC,Coppin St.,MEAC,Neutral,2,Maaike Heilig,MB,1,1,0,2,0.5,0,0,0,0,0.0,0,0,2,0,2.0,0,,,,2
 2026-2027,2026-12-03,6678320,Pittsburgh,ACC,Coppin St.,MEAC,Neutral,11,Lola Sageer,OH,1,1,0,1,1.0,0,0,0,0,0.0,0,0,1,0,1.5,0,,,,1
+2026-2027,2026-12-12,6682116,SMU,ACC,Louisville,ACC,Neutral,3,Bojana Ambulija,OPP,5,0,0,0,0.0,0,0,2,1,0.0,0,0,0,0,0.0,0,0.0,0.0,12.0,0
+2026-2027,2026-12-12,6682116,SMU,ACC,Louisville,ACC,Neutral,21,Favor Anyanwu,MB,5,15,1,25,0.56,1,0,0,3,0.0,0,1,4,2,18.0,0,0.0,2.0,0.0,5
+2026-2027,2026-12-12,6682116,SMU,ACC,Louisville,ACC,Neutral,11,Hannah Beauford,S,5,0,0,1,0.0,46,1,2,11,0.0,0,0,2,1,2.0,0,0.0,129.0,15.0,2
+2026-2027,2026-12-12,6682116,SMU,ACC,Louisville,ACC,Neutral,25,Suli Davis,OH,5,16,10,64,0.094,0,0,2,14,13.0,0,0,1,0,16.5,0,0.0,8.0,9.0,1
+2026-2027,2026-12-12,6682116,SMU,ACC,Louisville,ACC,Neutral,0,Victoria Harris,L/DS,5,0,0,0,0.0,5,1,2,17,35.0,3,0,0,0,1.0,0,0.0,19.0,21.0,0
+2026-2027,2026-12-12,6682116,SMU,ACC,Louisville,ACC,Neutral,42,Jadyn Livings,OH,5,14,7,32,0.219,0,0,0,3,30.0,1,0,2,0,15.0,0,0.0,1.0,0.0,2
+2026-2027,2026-12-12,6682116,SMU,ACC,Louisville,ACC,Neutral,17,Levariya Pinder,OH,5,0,0,0,0.0,0,1,3,1,4.0,2,0,0,0,1.0,0,0.0,0.0,16.0,0
+2026-2027,2026-12-12,6682116,SMU,ACC,Louisville,ACC,Neutral,5,Elle Vandeweghe,MB,5,10,2,16,0.5,0,0,0,1,0.0,0,1,3,0,12.5,0,0.0,0.0,0.0,4
+2026-2027,2026-12-12,6682116,SMU,ACC,Louisville,ACC,Neutral,4,Christa Wilburn,OH,5,5,7,30,-0.067,3,1,2,11,13.0,0,0,2,0,7.0,0,0.0,6.0,19.0,2
+2026-2027,2026-12-12,6682116,SMU,ACC,Louisville,ACC,Neutral,2,Sarah Frazee,L/DS,1,0,0,0,0.0,0,0,0,0,4.0,0,0,0,0,0.0,0,0.0,0.0,1.0,0
+2026-2027,2026-12-12,6682116,Louisville,ACC,SMU,ACC,Neutral,24,Kalyssa Blackshear,OPP,5,14,3,35,0.314,0,0,0,3,0.0,0,0,6,0,17.0,0,0.0,6.0,0.0,6
+2026-2027,2026-12-12,6682116,Louisville,ACC,SMU,ACC,Neutral,44,Brooke Bultema,MB,5,9,1,17,0.471,0,3,1,0,0.0,0,0,3,1,13.5,0,0.0,1.0,17.0,3
+2026-2027,2026-12-12,6682116,Louisville,ACC,SMU,ACC,Neutral,8,Nayelis Cabello,S,5,4,2,8,0.25,51,1,1,10,0.0,0,0,3,0,6.5,0,0.0,132.0,21.0,3
+2026-2027,2026-12-12,6682116,Louisville,ACC,SMU,ACC,Neutral,7,Chloe Chicoine,OH,5,17,5,54,0.222,5,0,1,13,28.0,2,0,0,1,17.0,0,0.0,9.0,15.0,0
+2026-2027,2026-12-12,6682116,Louisville,ACC,SMU,ACC,Neutral,6,Hannah Kenny,S,5,0,0,0,0.0,0,0,1,9,6.0,1,0,0,0,0.0,0,0.0,2.0,12.0,0
+2026-2027,2026-12-12,6682116,Louisville,ACC,SMU,ACC,Neutral,2,Chloe Meester,OH,5,11,8,34,0.088,0,0,1,3,10.0,0,0,3,0,12.5,0,0.0,1.0,4.0,3
+2026-2027,2026-12-12,6682116,Louisville,ACC,SMU,ACC,Neutral,21,Payton Petersen,L,5,0,0,0,0.0,1,3,1,19,16.0,0,0,0,0,3.0,0,0.0,6.0,21.0,0
+2026-2027,2026-12-12,6682116,Louisville,ACC,SMU,ACC,Neutral,3,Kamden Schrand,L/DS,5,0,0,0,0.0,1,0,1,5,18.0,0,0,0,0,0.0,0,0.0,3.0,9.0,0
+2026-2027,2026-12-12,6682116,Louisville,ACC,SMU,ACC,Neutral,11,Hannah Sherman,MB,5,6,1,9,0.556,0,0,0,0,1.0,0,0,9,0,10.5,0,0.0,0.0,0.0,9
+2026-2027,2026-12-12,6682116,Louisville,ACC,SMU,ACC,Neutral,17,Molly Urban,L/DS,4,0,0,0,0.0,0,0,0,3,0.0,0,0,0,0,0.0,0,0.0,1.0,8.0,0
+2026-2027,2026-12-12,6682118,Florida,SEC,Pittsburgh,ACC,Neutral,4,Brooklyn Briscoe,MB,3,5,3,18,0.111,0,1,1,2,0.0,0,1,5,1,9.5,0,0.0,1.0,4.0,6
+2026-2027,2026-12-12,6682118,Florida,SEC,Pittsburgh,ACC,Neutral,14,Jordyn Byrd,OH,3,4,1,11,0.273,0,0,0,0,0.0,0,0,1,0,4.5,0,,,,1
+2026-2027,2026-12-12,6682118,Florida,SEC,Pittsburgh,ACC,Neutral,7,Kamryn Chaney,OH,3,6,5,26,0.038,0,0,0,0,0.0,0,1,1,0,7.5,0,0.0,1.0,3.0,2
+2026-2027,2026-12-12,6682118,Florida,SEC,Pittsburgh,ACC,Neutral,13,Lily Hayes,L/DS,3,0,0,0,0.0,1,0,1,19,32.0,1,0,0,0,0.0,0,0.0,8.0,13.0,0
+2026-2027,2026-12-12,6682118,Florida,SEC,Pittsburgh,ACC,Neutral,3,Emerson Hoyle,L/DS,3,0,0,0,0.0,0,1,0,1,0.0,0,0,0,0,1.0,0,0.0,2.0,10.0,0
+2026-2027,2026-12-12,6682118,Florida,SEC,Pittsburgh,ACC,Neutral,8,Logan King,OPP,3,12,2,26,0.385,1,0,2,6,15.0,2,0,4,0,14.0,0,0.0,5.0,13.0,4
+2026-2027,2026-12-12,6682118,Florida,SEC,Pittsburgh,ACC,Neutral,21,Bella Lee,L,3,0,0,0,0.0,0,0,1,7,8.0,2,0,0,0,0.0,0,0.0,4.0,7.0,0
+2026-2027,2026-12-12,6682118,Florida,SEC,Pittsburgh,ACC,Neutral,20,Taylor Parks,S,3,2,0,9,0.222,36,0,0,3,0.0,0,0,2,1,3.0,0,0.0,90.0,10.0,2
+2026-2027,2026-12-12,6682118,Florida,SEC,Pittsburgh,ACC,Neutral,25,Alec Rothe,MB,3,6,0,9,0.667,0,0,0,1,0.0,0,0,3,0,7.5,0,0.0,0.0,0.0,3
+2026-2027,2026-12-12,6682118,Florida,SEC,Pittsburgh,ACC,Neutral,12,Kira Hutson,OH,2,2,0,4,0.5,1,1,0,2,7.0,1,0,0,0,3.0,0,0.0,1.0,4.0,0
+2026-2027,2026-12-12,6682118,Florida,SEC,Pittsburgh,ACC,Neutral,5,Selena Leban,OH,2,3,0,7,0.429,0,1,0,2,5.0,0,0,0,0,4.0,0,0.0,0.0,6.0,0
+2026-2027,2026-12-12,6682118,Florida,SEC,Pittsburgh,ACC,Neutral,24,Lauren Harden,OH,1,0,0,0,0.0,0,0,0,0,0.0,0,0,0,0,0.0,0,,,,0
+2026-2027,2026-12-12,6682118,Pittsburgh,ACC,Florida,SEC,Neutral,5,Olivia Babcock,OH,3,27,6,51,0.412,1,2,2,12,0.0,0,0,0,0,29.0,0,0.0,1.0,13.0,0
+2026-2027,2026-12-12,6682118,Pittsburgh,ACC,Florida,SEC,Neutral,20,Abbey Emch,MB,3,4,1,7,0.429,0,0,0,2,0.0,0,0,2,1,5.0,0,0.0,1.0,0.0,2
+2026-2027,2026-12-12,6682118,Pittsburgh,ACC,Florida,SEC,Neutral,6,Sophia Gregoire,OH,3,4,1,14,0.214,0,0,0,0,6.0,0,0,0,0,4.0,0,0.0,1.0,0.0,0
+2026-2027,2026-12-12,6682118,Pittsburgh,ACC,Florida,SEC,Neutral,2,Maaike Heilig,MB,3,2,0,4,0.5,1,0,1,1,0.0,0,0,2,0,3.0,1,0.0,3.0,4.0,2
+2026-2027,2026-12-12,6682118,Pittsburgh,ACC,Florida,SEC,Neutral,7,Izzy Masten,L/DS,3,0,0,0,0.0,2,0,0,4,10.0,0,0,0,0,0.0,0,0.0,6.0,0.0,0
+2026-2027,2026-12-12,6682118,Pittsburgh,ACC,Florida,SEC,Neutral,13,Mallorie Meyer,L/DS,3,0,0,0,0.0,0,1,1,2,0.0,0,0,0,0,1.0,0,0.0,0.0,8.0,0
+2026-2027,2026-12-12,6682118,Pittsburgh,ACC,Florida,SEC,Neutral,10,Marina Pezelj,OH,3,0,0,0,0.0,0,0,1,3,18.0,3,0,0,0,0.0,0,0.0,2.0,10.0,0
+2026-2027,2026-12-12,6682118,Pittsburgh,ACC,Florida,SEC,Neutral,21,Izzy Starck,S,3,2,1,7,0.143,44,3,1,12,1.0,0,0,1,0,5.5,0,0.0,92.0,14.0,1
+2026-2027,2026-12-12,6682118,Pittsburgh,ACC,Florida,SEC,Neutral,9,Trinity Thompson,S,3,0,0,0,0.0,2,1,2,9,0.0,0,0,0,0,1.0,0,0.0,10.0,17.0,0
+2026-2027,2026-12-12,6682118,Pittsburgh,ACC,Florida,SEC,Neutral,12,Ayanna Watson,OH,3,13,5,32,0.25,1,0,0,2,23.0,1,0,3,0,14.5,0,0.0,3.0,9.0,3
+2026-2027,2026-12-12,6682118,Pittsburgh,ACC,Florida,SEC,Neutral,8,Blaire Bayless,OH,1,2,1,9,0.111,0,0,0,1,7.0,0,0,0,0,2.0,0,0.0,1.0,0.0,0
+2026-2027,2026-12-12,6682118,Pittsburgh,ACC,Florida,SEC,Neutral,3,Jordyn Dailey,MB,1,0,0,0,0.0,0,0,0,0,0.0,0,0,0,0,0.0,0,,,,0
+2026-2027,2026-12-12,6682118,Pittsburgh,ACC,Florida,SEC,Neutral,25,Haiti Tautua'a,S,1,0,0,0,0.0,0,0,0,0,0.0,0,0,0,0,0.0,0,0.0,0.0,1.0,0
 2026-2027,2026-12-11,6682119,Texas,SEC,Nebraska,Big Ten,Neutral,22,Henley Anderson,OH,4,17,4,42,0.31,1,0,2,5,25.0,1,0,4,1,19.0,0,0.0,2.0,8.0,4
 2026-2027,2026-12-11,6682119,Texas,SEC,Nebraska,Big Ten,Neutral,3,Rella Binney,S,4,0,0,0,0.0,22,0,0,12,0.0,0,0,0,0,0.0,0,0.0,69.0,16.0,0
 2026-2027,2026-12-11,6682119,Texas,SEC,Nebraska,Big Ten,Neutral,55,Nya Bunton,MB,4,2,4,11,-0.182,1,0,0,0,0.0,0,0,4,0,4.0,0,0.0,1.0,0.0,4

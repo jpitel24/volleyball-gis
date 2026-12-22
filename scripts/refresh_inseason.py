@@ -231,6 +231,14 @@ def main() -> int:
              "--year", str(year)],
             dry_run=args.dry_run))
 
+    # Per-match + per-set touch-quality aggregate (powers Games-tool
+    # per-game SRV+, hitting-% off setter's sets, per-set toggle).
+    results.append(run_step("build_pbp_quality_by_match",
+        [PY, "-X", "utf8",
+         str(SCRIPTS / "build_pbp_quality_by_match.py"),
+         "--year", str(year)],
+        dry_run=args.dry_run))
+
     # ── Step 10-11: starters + baselines (optional) ──────────────
     if not args.skip_baselines:
         results.append(run_step("identify_starters",

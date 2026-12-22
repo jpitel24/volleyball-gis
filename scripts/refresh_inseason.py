@@ -239,6 +239,14 @@ def main() -> int:
          "--year", str(year)],
         dry_run=args.dry_run))
 
+    # Per-player, per-game, per-set box-score aggregate (powers the
+    # Games-tool set-level toggle).
+    results.append(run_step("build_player_setbox",
+        [PY, "-X", "utf8",
+         str(SCRIPTS / "build_player_setbox.py"),
+         "--year", str(year)],
+        dry_run=args.dry_run))
+
     # ── Step 10-11: starters + baselines (optional) ──────────────
     if not args.skip_baselines:
         results.append(run_step("identify_starters",

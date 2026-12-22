@@ -80,6 +80,8 @@ def main() -> None:
                       [PY, "-X", "utf8", str(SCRIPTS / f"build_{skill}_quality.py"), "--year", year]))
     steps.append(("build_pbp_quality_by_match",
                   [PY, "-X", "utf8", str(SCRIPTS / "build_pbp_quality_by_match.py"), "--year", year]))
+    steps.append(("build_player_setbox",
+                  [PY, "-X", "utf8", str(SCRIPTS / "build_player_setbox.py"), "--year", year]))
     # Only this year's GIS+ gets rebuilt. concat_to_observations inside
     # build_gis_plus_v2.py reads the frozen historical per-year CSVs from
     # disk and unions them with the newly-built current-year CSV.

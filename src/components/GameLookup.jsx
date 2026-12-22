@@ -205,6 +205,7 @@ export default function GameLookup({ route }) {
             year={report.year}
             isMock={false}
             rpiByYear={rpiByYear}
+            pgisTables={pgisTables}
             categoryPgisTables={categoryPgisTables}
           />
         )}

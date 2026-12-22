@@ -163,17 +163,23 @@ def main() -> None:
     # For every SET touch whose next touch is an ATTACK by the same
     # team, credit the attack's kill/error back to the setter. Joins
     # SET rows at touch_idx → ATTACK rows at touch_idx+1 within the
-    # same rally and attributes per-attack outcomes.
+    # same rally and attributes per-attack outcomes. The per-touch
+    # kill/error check also gates on "was this ATTACK the terminal
+    # touch" — otherwise mid-rally attacks in long rallies would get
+    # credited with downstream kills/errors they weren't responsible for.
     print("[setq] classifying hit-off-set …")
     atk_full = df[df["action"] == "ATTACK"][[
         "contest_id", "rally_id", "touch_idx", "team",
-        "rally_terminal_type", "rally_winner_side",
+        "rally_terminal_type", "rally_winner_side", "rally_total_touches",
     ]].copy()
-    atk_full["is_kill_on_touch"] = (
+    _af_is_terminal = (
+        atk_full["touch_idx"] == (atk_full["rally_total_touches"].fillna(0).astype(int) - 1)
+    )
+    atk_full["is_kill_on_touch"] = _af_is_terminal & (
         (atk_full["rally_terminal_type"] == "KILL")
         & (atk_full["rally_winner_side"] == atk_full["team"])
     )
-    atk_full["is_error_on_touch"] = (
+    atk_full["is_error_on_touch"] = _af_is_terminal & (
         (atk_full["rally_terminal_type"] == "ATTACK_ERROR")
         | ((atk_full["rally_terminal_type"] == "BLOCK") & (atk_full["rally_winner_side"] != atk_full["team"]))
     )

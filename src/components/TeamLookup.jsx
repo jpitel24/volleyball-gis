@@ -649,9 +649,131 @@ function TeamDetail({ teamName, year, index, onGameDeepLink }) {
             rows={scopedRows}
             isAllTime={isAllTime}
           />
+
+          {/* Full game log — every match the team played in this scope,
+              clickable to open in the Games tool. */}
+          <TeamGameLogSection
+            rows={scopedRows}
+            rotGames={rotGames}
+            isAllTime={isAllTime}
+            onGameDeepLink={onGameDeepLink}
+          />
         </>
       )}
     </>
+  );
+}
+
+// Aggregate team-level per-game totals across all roster members. Each
+// player's game-record `gis` / `gisPlus` are per-set rates; multiplied
+// by that player's sets-played-in-this-game they become match totals,
+// and summing across the roster gives team match totals.
+function collectTeamGames(rows, rotGames) {
+  const rotByKey = new Map((rotGames || []).map(g => [g.gameKey, g.rotPGIS]));
+  const byGame = new Map();
+  for (const r of rows) {
+    for (const g of r.gameLog || []) {
+      let entry = byGame.get(g.gameKey);
+      if (!entry) {
+        entry = {
+          gameKey:  g.gameKey,
+          year:     r.year,
+          date:     g.date,
+          opponent: g.opponent,
+          location: g.location,
+          sets:     g.sets || 0,
+          vsTop50:  !!g.vsTop50,
+          teamGIS:      0,
+          teamGISPlus:  0,
+          rotPGIS: rotByKey.has(g.gameKey) ? rotByKey.get(g.gameKey) : null,
+        };
+        byGame.set(g.gameKey, entry);
+      }
+      // Match sets: take the max across all players in the game (any
+      // player who played the full match gives the real count). Partial
+      // appearances would under-report if we picked the first one.
+      if ((g.sets || 0) > entry.sets) entry.sets = g.sets;
+      if (Number.isFinite(g.gis))     entry.teamGIS     += g.gis     * (g.sets || 0);
+      if (Number.isFinite(g.gisPlus)) entry.teamGISPlus += g.gisPlus * (g.sets || 0);
+    }
+  }
+  return Array.from(byGame.values());
+}
+
+function TeamGameLogSection({ rows, rotGames, isAllTime, onGameDeepLink }) {
+  const games = useMemo(() => {
+    const list = collectTeamGames(rows, rotGames);
+    // Newest first. Date is "YYYY-MM-DD" so lexicographic sort works.
+    list.sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+    return list;
+  }, [rows, rotGames]);
+
+  if (!games.length) return null;
+
+  return (
+    <div style={{ marginTop: '1.5rem' }}>
+      <h2 style={{ margin: '0 0 0.4rem', fontSize: '1rem', textTransform: 'uppercase', letterSpacing: '0.08em', color: 'var(--muted)' }}>
+        {isAllTime ? 'All Games' : 'Game Log'}
+        <span style={{ marginLeft: '0.5rem', fontSize: '0.75em', fontWeight: 400, textTransform: 'none', letterSpacing: 0 }}>
+          · {games.length} match{games.length === 1 ? '' : 'es'}
+        </span>
+      </h2>
+      <div className="pb-log-wrap">
+        <table className="pb-log-table" style={{ width: '100%', fontFamily: "'JetBrains Mono',monospace", fontSize: '0.7rem' }}>
+          <thead>
+            <tr style={{ color: 'var(--muted)', textTransform: 'uppercase', letterSpacing: '0.06em' }}>
+              <th className="text-left">Date</th>
+              {isAllTime && <th style={{ textAlign: 'right' }}>Yr</th>}
+              <th className="text-left pb-log-opp">Opponent</th>
+              <th style={{ textAlign: 'right' }} title="Sets played">S</th>
+              <th style={{ textAlign: 'right' }} title="Team total GIS (sum of player per-set rates × sets, across the roster)">Team GIS</th>
+              <th style={{ textAlign: 'right' }} title="Team total GIS+ (opponent-adjusted)">Team GIS+</th>
+              <th style={{ textAlign: 'right' }} title="Average pGIS of the game's starting rotation (3 OH + 2 MB + S + L)">Rot pGIS</th>
+            </tr>
+          </thead>
+          <tbody>
+            {games.map(g => {
+              const clickable = !!onGameDeepLink && g.gameKey && g.year;
+              return (
+                <tr
+                  key={g.gameKey}
+                  onClick={clickable ? () => onGameDeepLink(g.year, g.gameKey) : undefined}
+                  style={{ cursor: clickable ? 'pointer' : 'default' }}
+                  title={clickable ? 'Open this match in the Games tool' : undefined}
+                >
+                  <td className="text-left">{g.date || '—'}</td>
+                  {isAllTime && <td style={{ textAlign: 'right', color: 'var(--muted)' }}>{g.year}</td>}
+                  <td className="text-left pb-log-opp">
+                    {g.location === 'Away' ? '@ ' : 'vs '}
+                    {g.opponent}
+                    {g.vsTop50 && (
+                      <span
+                        title="RPI Top-50 opponent"
+                        style={{
+                          marginLeft: '0.35rem',
+                          padding: '0 0.25rem',
+                          fontSize: '0.55rem',
+                          border: '1px solid var(--gisplus)',
+                          color: 'var(--gisplus)',
+                          borderRadius: '2px',
+                          letterSpacing: '0.05em',
+                        }}
+                      >T50</span>
+                    )}
+                  </td>
+                  <td style={{ textAlign: 'right' }}>{g.sets}</td>
+                  <td style={{ textAlign: 'right' }}>{fmt(g.teamGIS)}</td>
+                  <td style={{ textAlign: 'right', color: 'var(--gisplus)' }}>{fmt(g.teamGISPlus)}</td>
+                  <td style={{ textAlign: 'right', color: 'var(--pgis)' }}>
+                    {g.rotPGIS != null ? fmt(g.rotPGIS, 1) : '—'}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    </div>
   );
 }
 

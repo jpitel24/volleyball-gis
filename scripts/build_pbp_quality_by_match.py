@@ -189,11 +189,20 @@ def main() -> None:
     print(f"[pbpqm]   {len(rec_grp):,} reception (player,game,set) entries")
 
     # ── ATTACK ────────────────────────────────────────────────────────
+    # Per-touch is_kill / is_error must check that THIS attack was the
+    # rally's terminal touch — otherwise every non-terminal attack in
+    # a long rally (multi-attack rallies get dug up and swing again)
+    # gets double-credited with the rally's eventual KILL/ERROR. Box
+    # scores credit the one attack that actually ended the rally.
     print("[pbpqm] classifying attacks …")
     atks = df[df["action"] == "ATTACK"].copy()
-    atks["is_kill"]  = (atks["rally_terminal_type"] == "KILL") & (atks["rally_winner_side"] == atks["team"])
-    atks["is_error"] = (atks["rally_terminal_type"] == "ATTACK_ERROR") | (
-        (atks["rally_terminal_type"] == "BLOCK") & (atks["rally_winner_side"] != atks["team"])
+    _atk_is_terminal_touch = (
+        atks["touch_idx"] == (atks["rally_total_touches"].fillna(0).astype(int) - 1)
+    )
+    atks["is_kill"]  = _atk_is_terminal_touch & (atks["rally_terminal_type"] == "KILL") & (atks["rally_winner_side"] == atks["team"])
+    atks["is_error"] = _atk_is_terminal_touch & (
+        (atks["rally_terminal_type"] == "ATTACK_ERROR")
+        | ((atks["rally_terminal_type"] == "BLOCK") & (atks["rally_winner_side"] != atks["team"]))
     )
     atk_grp = atks.groupby(["contest_id", "set_num", "player_key", "school_key"]).agg(
         attempts=("is_kill", "size"),
@@ -205,13 +214,17 @@ def main() -> None:
     # ── SET (assist = next action is ATTACK by us AND it was a kill) ──
     print("[pbpqm] classifying sets …")
     sets = df[df["action"] == "SET"].copy()
-    # An assist: next touch is our ATTACK AND it produced a kill. We
-    # approximate the kill check with rally_terminal_type == KILL and
-    # rally_winner == our team, PLUS the fact that the next action is
-    # our ATTACK. This matches the Seasons-tool AST% definition.
+    # An assist: the next touch IS the terminal AND is our ATTACK AND
+    # the terminal is a KILL. The "attack was last" check prevents
+    # SET → ATTACK → DIG → ... → KILL rallies from crediting the first
+    # setter for every eventual kill downstream.
+    _set_last_idx   = sets["rally_total_touches"].fillna(0).astype(int) - 1
+    _set_attack_idx = sets["touch_idx"] + 1
+    _set_attack_was_last = (_set_attack_idx == _set_last_idx)
     sets["is_assist"] = (
         (sets["next_action"] == "ATTACK")
         & (sets["next_team"] == sets["team"])
+        & _set_attack_was_last
         & (sets["rally_terminal_type"] == "KILL")
         & (sets["rally_winner_side"] == sets["team"])
     )
@@ -228,22 +241,21 @@ def main() -> None:
 
     # ── HOS (hitting off setter's sets) ───────────────────────────────
     # For every SET touch whose next touch is an ATTACK by the same
-    # team, credit the attack's kill/error back to the setter. Uses the
-    # per-ATTACK is_kill / is_error flags computed above (re-derived
-    # locally here because the previous ATTACK slice went through
-    # player_key filtering and may have dropped NaN-player rows the
-    # SET's next_touch refers to — joining on (contest_id, rally_id,
-    # touch_idx) directly against the full df is safer).
+    # team, credit the attack's kill/error back to the setter. Uses
+    # terminal-touch-safe per-ATTACK is_kill / is_error flags so
+    # mid-rally non-terminal attacks don't inflate the counts.
     print("[pbpqm] classifying hit-off-set …")
     atk_full = df[df["action"] == "ATTACK"][[
         "contest_id", "rally_id", "touch_idx", "team",
-        "rally_terminal_type", "rally_winner_side",
+        "rally_terminal_type", "rally_winner_side", "rally_total_touches",
     ]].copy()
-    atk_full["is_kill_on_touch"] = (
+    _af_last_idx = atk_full["rally_total_touches"].fillna(0).astype(int) - 1
+    _af_is_terminal = (atk_full["touch_idx"] == _af_last_idx)
+    atk_full["is_kill_on_touch"] = _af_is_terminal & (
         (atk_full["rally_terminal_type"] == "KILL")
         & (atk_full["rally_winner_side"] == atk_full["team"])
     )
-    atk_full["is_error_on_touch"] = (
+    atk_full["is_error_on_touch"] = _af_is_terminal & (
         (atk_full["rally_terminal_type"] == "ATTACK_ERROR")
         | ((atk_full["rally_terminal_type"] == "BLOCK") & (atk_full["rally_winner_side"] != atk_full["team"]))
     )

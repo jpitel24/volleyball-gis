@@ -371,6 +371,23 @@ body {
 }
 .set-chip-label { font-family: 'JetBrains Mono', monospace; font-size: 0.58rem; color: var(--muted); }
 .set-chip-win   { color: var(--accent); }
+/* Clickable variant — clicking toggles whether the set is included in
+ * the current filter. Mimics .set-chip styling but adds hover affordance
+ * and a selected/dimmed state. */
+.set-chip-btn {
+  cursor: pointer;
+  background: var(--surface2); border: 1px solid var(--border); border-radius: 5px;
+  padding: 0.28rem 0.7rem;
+  font-family: 'Barlow Condensed', sans-serif; font-weight: 700; font-size: 1rem;
+  display: flex; align-items: center; gap: 0.45rem;
+  transition: background 0.1s, border-color 0.1s, opacity 0.1s;
+}
+.set-chip-btn:hover:not(:disabled) { border-color: var(--accent); }
+.set-chip-btn:disabled { cursor: default; opacity: 0.6; }
+.set-chip-active {
+  background: #38bdf820; border-color: var(--accent);
+}
+.set-chip-dim { opacity: 0.45; }
 
 /* ── Formula bar ─────────────────────────────────────────────────── */
 .formula-bar {

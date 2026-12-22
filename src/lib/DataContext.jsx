@@ -16,6 +16,20 @@ export function loadPbpQualityForYear(year) {
   return _pbpQualityCache[year];
 }
 
+// Per-year per-match player-setbox aggregate (~20 MB). Same lazy
+// pattern as pbp_quality — only loaded when a Game Report asks for
+// per-set stats. Keyed by contest_id -> set_num -> player_key -> array.
+const _playerSetboxCache = {};  // year -> Promise<object>
+export function loadPlayerSetboxForYear(year) {
+  if (!year) return Promise.resolve(null);
+  if (!(year in _playerSetboxCache)) {
+    _playerSetboxCache[year] = fetch(`/data/wvb_player_setbox_${year}.json`)
+      .then(r => r.ok ? r.json() : null)
+      .catch(() => null);
+  }
+  return _playerSetboxCache[year];
+}
+
 export function DataProvider({ children }) {
   const [data, setData] = useState({
     pgisTables:         null,

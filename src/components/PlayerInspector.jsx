@@ -12,17 +12,22 @@ import { gisTier, pgisLabel, posColor, computeCategoryGIS, computePGIS } from '.
 // elsewhere on the report (including another player card) doesn't
 // close it; instead, swapping cards updates `p`. Close via the X
 // button or pressing Escape.
-// Aggregate per-set counters for one (player, school) across all sets
-// of a match, returning the summed counter array for the named
-// category key ('srv', 'rcv', 'atk', 'set', 'hos') or null when the
-// quality file isn't loaded yet or the player has no touches in that
-// category for this game. `arrLen` is the expected length of that
-// category's counter array; see build_pbp_quality_by_match.py.
-function aggregateAcrossSets(pbpQualityForGame, playerKey, catKey, arrLen) {
+// Aggregate per-set counters for one (player, school) across a set of
+// sets of a match. `selectedSets` is 1-indexed; when empty/null, the
+// aggregate covers every set in the game. Returns the summed counter
+// array for the named category key ('srv', 'rcv', 'atk', 'set', 'hos')
+// or null when the quality file isn't loaded yet or the player has no
+// touches in that category for the selected scope. `arrLen` is the
+// expected length of that category's counter array; see
+// build_pbp_quality_by_match.py.
+function aggregateAcrossSets(pbpQualityForGame, playerKey, catKey, arrLen, selectedSets) {
   if (!pbpQualityForGame || !playerKey) return null;
   const agg = new Array(arrLen).fill(0);
   let found = false;
-  for (const setNum of Object.keys(pbpQualityForGame)) {
+  const keys = (selectedSets && selectedSets.length)
+    ? selectedSets.map(String)
+    : Object.keys(pbpQualityForGame);
+  for (const setNum of keys) {
     const entry = pbpQualityForGame[setNum]?.[playerKey];
     const arr = entry?.[catKey];
     if (!arr) continue;
@@ -32,7 +37,7 @@ function aggregateAcrossSets(pbpQualityForGame, playerKey, catKey, arrLen) {
   return found ? agg : null;
 }
 
-export default function PlayerInspector({ p, onClose, nSets, categoryPgisTables, pbpQualityForGame }) {
+export default function PlayerInspector({ p, onClose, nSets, categoryPgisTables, pbpQualityForGame, selectedSets }) {
   // Wire ESC → close so the panel feels keyboard-native.
   useEffect(() => {
     function onKey(e) { if (e.key === 'Escape') onClose(); }
@@ -176,14 +181,15 @@ export default function PlayerInspector({ p, onClose, nSets, categoryPgisTables,
         const playerKey = p.name && p.team
           ? `${p.name.toLowerCase().trim()}|${p.team.toLowerCase().trim()}`
           : null;
-        // SRV+ per-game: (ace + great) / total.
-        const srvAgg = aggregateAcrossSets(pbpQualityForGame, playerKey, 'srv', 6);
+        // SRV+ per-game: (ace + great) / total, scoped to any active
+        // set-level filter (whole match when none).
+        const srvAgg = aggregateAcrossSets(pbpQualityForGame, playerKey, 'srv', 6, selectedSets);
         const srvPlus = (srvAgg && srvAgg[0] > 0)
           ? (srvAgg[1] + srvAgg[2]) / srvAgg[0] : 0;
         const srvPlusActive = !!(srvAgg && srvAgg[0] > 0);
         // SET HIT%: hitting % off this setter's sets.
         // hos counter is [attempts, kills, errors].
-        const hosAgg = aggregateAcrossSets(pbpQualityForGame, playerKey, 'hos', 3);
+        const hosAgg = aggregateAcrossSets(pbpQualityForGame, playerKey, 'hos', 3, selectedSets);
         const setHitPct = (hosAgg && hosAgg[0] > 0)
           ? (hosAgg[1] - hosAgg[2]) / hosAgg[0] : 0;
         const setHitActive = !!(hosAgg && hosAgg[0] > 0);

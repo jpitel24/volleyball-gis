@@ -1,0 +1,257 @@
+"""
+build_pbp_quality_by_match.py — per-match + per-set touch-quality
+aggregate. Powers the Games-tool updates (SRV+, hitting-% off a
+setter's sets, per-set toggle) without re-reading the 4.6M-row
+PBP parquet in the browser.
+
+Groups by (player, school, contest_id, set_num) and emits per-category
+counters so the frontend can aggregate across sets for per-game views,
+or read individual sets for the set-level toggle.
+
+Categories (each independent; a player only shows up in a category
+if they recorded ≥1 touch of that type in that set):
+
+  srv (serve)      — 5-way classification by rally resolution, same
+                     rules as build_serve_quality.py:
+                       ACE   — rally terminates with our ace
+                       GREAT — we win by the 3rd touch after reception
+                       GOOD  — rally extends past 3rd touch
+                       BAD   — they win by the 3rd touch
+                       ERROR — service error
+                     Emitted as [total, ace, great, good, bad, error]
+
+  rcv (receive)    — 4-way quality on each RECEPTION touch:
+                       GREAT — setter gets 2nd touch AND hitter kills
+                               on the 3rd
+                       GOOD  — setter gets 2nd touch, rally continues
+                       BAD   — non-setter on 2nd OR 3rd-touch attack
+                               blocked/errored
+                       ERROR — reception error (free point to them)
+                     Emitted as [total, great, good, bad, error]
+
+  atk (attack)     — attempts (ATTACK touches), kills (rally terminated
+                     by our kill on this touch), errors (we lost the
+                     rally on this touch).
+                     Emitted as [attempts, kills, errors]
+
+  set (setting)    — attempts (SET touches), assists (next action is
+                     an ATTACK by us AND that ATTACK was a kill),
+                     errors (we lost the rally on this SET touch).
+                     Emitted as [attempts, assists, errors]
+
+Output schema (JSON):
+  {
+    "<contest_id>": {
+      "<set_num>": {
+        "<player_key>|<school_key>": {
+          "srv": [total, ace, great, good, bad, error],
+          "rcv": [total, great, good, bad, error],
+          "atk": [attempts, kills, errors],
+          "set": [attempts, assists, errors]
+        }
+      }
+    }
+  }
+
+Entries only include categories with ≥1 touch for that player-set.
+
+Usage:
+  py -X utf8 scripts/build_pbp_quality_by_match.py --year 2026
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+import time
+from collections import defaultdict
+from pathlib import Path
+
+import pandas as pd
+
+PARQUET_TEMPLATE = "scripts/.pbp-build/wvb_pbp_touches_{year}.parquet"
+OUT_TEMPLATE     = "public/data/wvb_pbp_quality_by_match_{year}.json"
+
+
+def _classify_serves(df: pd.DataFrame) -> pd.Series:
+    rally_term   = df["rally_terminal_type"]
+    server_team  = df["team"]
+    rally_winner = df["rally_winner_side"]
+    N = (df["rally_total_touches"].fillna(0).astype(int) - 2).clip(lower=0)
+
+    quality = pd.Series("bad", index=df.index, dtype=object)
+    is_ace = (rally_term == "ACE") & (rally_winner == server_team)
+    is_err = (rally_term == "SERVICE_ERROR")
+    we_won = (rally_winner == server_team)
+    early  = N <= 2
+    extended = N >= 3
+
+    is_normal = ~is_ace & ~is_err
+    quality[is_normal & early & we_won]  = "great"
+    quality[is_normal & early & ~we_won] = "bad"
+    quality[is_normal & extended]        = "good"
+    quality[is_ace]                      = "ace"
+    quality[is_err]                      = "error"
+    return quality
+
+
+def _classify_receptions(df: pd.DataFrame) -> pd.Series:
+    """Per-reception quality using next_action. GREAT needs a 3-touch
+    look-ahead; we approximate with: rally_total_touches >= 3, we won,
+    terminal was ATTACK by us (hitter kill on 3rd). Everything with a
+    setter on the 2nd touch but no kill on the 3rd is GOOD. Non-setter
+    2nd or we-lost-by-3rd is BAD. Reception error is ERROR.
+    """
+    next_action = df["next_action"]
+    next_team   = df["next_team"]
+    rally_term  = df["rally_terminal_type"]
+    rally_win   = df["rally_winner_side"]
+    rec_team    = df["team"]
+    N = df["rally_total_touches"].fillna(0).astype(int)
+
+    quality = pd.Series("bad", index=df.index, dtype=object)
+
+    is_error = (rally_term == "RECEPTION_ERROR") | (rally_term == "RECEPTION")
+    setter_on_2nd = (next_action == "SET") & (next_team == rec_team)
+    hitter_killed_on_3rd = (
+        setter_on_2nd
+        & (N >= 3)
+        & (rally_win == rec_team)
+        & (rally_term == "KILL")
+    )
+
+    quality[setter_on_2nd]           = "good"
+    quality[hitter_killed_on_3rd]    = "great"
+    quality[~setter_on_2nd]          = "bad"
+    quality[is_error]                = "error"
+    return quality
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--year", type=int, required=True)
+    args = ap.parse_args()
+    year = args.year
+
+    parquet_path = Path(PARQUET_TEMPLATE.format(year=year))
+    out_path     = Path(OUT_TEMPLATE.format(year=year))
+    if not parquet_path.exists():
+        print(f"ERROR: {parquet_path} not found. Run aggregate_pbp_touches.py first.",
+              file=sys.stderr)
+        sys.exit(1)
+
+    t0 = time.time()
+    print(f"[pbpqm] loading {parquet_path}")
+    df = pd.read_parquet(parquet_path)
+    print(f"[pbpqm] {len(df):,} touch rows across {df['contest_id'].nunique():,} games")
+
+    # Shared columns on the touch frame.
+    df["school"] = df["home_team"].where(df["team"] == "home", df["away_team"])
+    df["player_key"] = df["player"].astype("string").str.lower().str.strip()
+    df["school_key"] = df["school"].astype("string").str.lower().str.strip()
+    df = df.dropna(subset=["player_key", "school_key"])
+    df = df[(df["player_key"] != "") & (df["school_key"] != "")]
+
+    # ── SERVE ─────────────────────────────────────────────────────────
+    print("[pbpqm] classifying serves …")
+    serves = df[df["action"] == "SERVE"].copy()
+    serves["q"] = _classify_serves(serves)
+    serve_grp = (
+        serves.groupby(["contest_id", "set_num", "player_key", "school_key"])["q"]
+        .value_counts().unstack(fill_value=0)
+    )
+    for c in ("ace", "great", "good", "bad", "error"):
+        if c not in serve_grp.columns:
+            serve_grp[c] = 0
+    serve_grp["total"] = serve_grp[["ace", "great", "good", "bad", "error"]].sum(axis=1)
+    print(f"[pbpqm]   {len(serve_grp):,} serve (player,game,set) entries")
+
+    # ── RECEIVE ───────────────────────────────────────────────────────
+    print("[pbpqm] classifying receptions …")
+    recs = df[df["action"] == "RECEPTION"].copy()
+    recs["q"] = _classify_receptions(recs)
+    rec_grp = (
+        recs.groupby(["contest_id", "set_num", "player_key", "school_key"])["q"]
+        .value_counts().unstack(fill_value=0)
+    )
+    for c in ("great", "good", "bad", "error"):
+        if c not in rec_grp.columns:
+            rec_grp[c] = 0
+    rec_grp["total"] = rec_grp[["great", "good", "bad", "error"]].sum(axis=1)
+    print(f"[pbpqm]   {len(rec_grp):,} reception (player,game,set) entries")
+
+    # ── ATTACK ────────────────────────────────────────────────────────
+    print("[pbpqm] classifying attacks …")
+    atks = df[df["action"] == "ATTACK"].copy()
+    atks["is_kill"]  = (atks["rally_terminal_type"] == "KILL") & (atks["rally_winner_side"] == atks["team"])
+    atks["is_error"] = (atks["rally_terminal_type"] == "ATTACK_ERROR") | (
+        (atks["rally_terminal_type"] == "BLOCK") & (atks["rally_winner_side"] != atks["team"])
+    )
+    atk_grp = atks.groupby(["contest_id", "set_num", "player_key", "school_key"]).agg(
+        attempts=("is_kill", "size"),
+        kills=("is_kill", "sum"),
+        errors=("is_error", "sum"),
+    )
+    print(f"[pbpqm]   {len(atk_grp):,} attack (player,game,set) entries")
+
+    # ── SET (assist = next action is ATTACK by us AND it was a kill) ──
+    print("[pbpqm] classifying sets …")
+    sets = df[df["action"] == "SET"].copy()
+    # An assist: next touch is our ATTACK AND it produced a kill. We
+    # approximate the kill check with rally_terminal_type == KILL and
+    # rally_winner == our team, PLUS the fact that the next action is
+    # our ATTACK. This matches the Seasons-tool AST% definition.
+    sets["is_assist"] = (
+        (sets["next_action"] == "ATTACK")
+        & (sets["next_team"] == sets["team"])
+        & (sets["rally_terminal_type"] == "KILL")
+        & (sets["rally_winner_side"] == sets["team"])
+    )
+    sets["is_error"] = (
+        (sets["rally_terminal_type"] == "SET_ERROR")
+        | (sets["rally_terminal_type"] == "BALL_HANDLING_ERROR")
+    )
+    set_grp = sets.groupby(["contest_id", "set_num", "player_key", "school_key"]).agg(
+        attempts=("is_assist", "size"),
+        assists=("is_assist", "sum"),
+        errors=("is_error", "sum"),
+    )
+    print(f"[pbpqm]   {len(set_grp):,} set (player,game,set) entries")
+
+    # ── Assemble nested JSON ──────────────────────────────────────────
+    print("[pbpqm] assembling output …")
+    # out[contest_id][set_num][player_key|school_key] = { srv, rcv, atk, set }
+    out: dict = defaultdict(lambda: defaultdict(dict))
+
+    def add(df_grp, cat_key, build_arr):
+        for idx, row in df_grp.iterrows():
+            cid, sn, pk, sk = idx
+            key = f"{pk}|{sk}"
+            cid_s = str(int(cid))
+            sn_s  = str(int(sn))
+            entry = out[cid_s][sn_s].setdefault(key, {})
+            entry[cat_key] = build_arr(row)
+
+    add(serve_grp, "srv", lambda r: [int(r["total"]), int(r["ace"]), int(r["great"]),
+                                      int(r["good"]), int(r["bad"]), int(r["error"])])
+    add(rec_grp,   "rcv", lambda r: [int(r["total"]), int(r["great"]), int(r["good"]),
+                                      int(r["bad"]), int(r["error"])])
+    add(atk_grp,   "atk", lambda r: [int(r["attempts"]), int(r["kills"]), int(r["errors"])])
+    add(set_grp,   "set", lambda r: [int(r["attempts"]), int(r["assists"]), int(r["errors"])])
+
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    with out_path.open("w", encoding="utf-8") as f:
+        json.dump(out, f, separators=(",", ":"))
+
+    elapsed = time.time() - t0
+    size_mb = out_path.stat().st_size / (1024 * 1024)
+    n_games   = len(out)
+    n_entries = sum(len(sd) for cd in out.values() for sd in cd.values())
+    print()
+    print(f"[pbpqm] done in {elapsed:.0f}s")
+    print(f"[pbpqm] wrote {out_path}  ({size_mb:.1f} MB)")
+    print(f"[pbpqm] {n_games:,} games · {n_entries:,} (player,game,set) entries")
+
+
+if __name__ == "__main__":
+    main()

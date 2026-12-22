@@ -2,6 +2,20 @@ import { createContext, useContext, useEffect, useState } from 'react';
 
 const DataContext = createContext(null);
 
+// Per-year per-match PBP-quality aggregate is 20+ MB, lazy-loaded on
+// demand (only when a Game Report is open). Cached module-wide so
+// repeat navigations within the session hit memory.
+const _pbpQualityCache = {};  // year -> Promise<object>
+export function loadPbpQualityForYear(year) {
+  if (!year) return Promise.resolve(null);
+  if (!(year in _pbpQualityCache)) {
+    _pbpQualityCache[year] = fetch(`/data/wvb_pbp_quality_by_match_${year}.json`)
+      .then(r => r.ok ? r.json() : null)
+      .catch(() => null);
+  }
+  return _pbpQualityCache[year];
+}
+
 export function DataProvider({ children }) {
   const [data, setData] = useState({
     pgisTables:         null,

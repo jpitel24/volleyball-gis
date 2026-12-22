@@ -12,7 +12,24 @@ import { gisTier, pgisLabel, posColor, computeCategoryGIS, computePGIS } from '.
 // elsewhere on the report (including another player card) doesn't
 // close it; instead, swapping cards updates `p`. Close via the X
 // button or pressing Escape.
-export default function PlayerInspector({ p, onClose, nSets, categoryPgisTables }) {
+// Aggregate per-set serve counters for one (player, school) across all
+// sets of a match. Returns [total, ace, great, good, bad, error] or null
+// when the quality file isn't loaded yet or the player has no serves.
+function aggregateServeAcrossSets(pbpQualityForGame, playerKey) {
+  if (!pbpQualityForGame || !playerKey) return null;
+  const agg = [0, 0, 0, 0, 0, 0];
+  let found = false;
+  for (const setNum of Object.keys(pbpQualityForGame)) {
+    const entry = pbpQualityForGame[setNum]?.[playerKey];
+    const srv = entry?.srv;
+    if (!srv) continue;
+    found = true;
+    for (let i = 0; i < 6; i++) agg[i] += (srv[i] || 0);
+  }
+  return found ? agg : null;
+}
+
+export default function PlayerInspector({ p, onClose, nSets, categoryPgisTables, pbpQualityForGame }) {
   // Wire ESC → close so the panel feels keyboard-native.
   useEffect(() => {
     function onKey(e) { if (e.key === 'Escape') onClose(); }
@@ -145,13 +162,25 @@ export default function PlayerInspector({ p, onClose, nSets, categoryPgisTables 
         const ns    = p.ns                 || 0;
         const hasBlk = (bs + ba + be) > 0;
         if (ta + sva + rca + sta === 0 && !hasBlk) return null;
-        const srvPct = sva > 0 ? ((p.service_aces || 0) - (p.service_errors || 0)) / sva : 0;
         const recPct = rca > 0 ? (rca - (p.reception_errors || 0)) / rca : 0;
         const setPct = sta > 0 ? ((p.assists || 0) - (p.set_errors || 0)) / sta : 0;
         // BLK+: (solos + 0.5 × assists − errors) / sets. Same formula as
         // the Seasons tool's BLK+ column. No qualification threshold at
         // the per-match scale — one game is always a small sample.
         const blkPlus = ns > 0 ? (bs + 0.5 * ba - be) / ns : 0;
+        // SRV+ per-game: (ace + great) / total, summed across all sets
+        // from the PBP-quality file. Same formula as the Seasons-tool
+        // SRV+ column. Falls back to "—" while the quality file is
+        // still loading or if no serve record was found for the player.
+        const playerKey = p.name && p.team
+          ? `${p.name.toLowerCase().trim()}|${p.team.toLowerCase().trim()}`
+          : null;
+        const srvAgg = aggregateServeAcrossSets(pbpQualityForGame, playerKey);
+        const srvPlus = (srvAgg && srvAgg[0] > 0)
+          ? (srvAgg[1] + srvAgg[2]) / srvAgg[0]
+          : 0;
+        const srvPlusActive = (srvAgg && srvAgg[0] > 0);
+        const srvPlusLoading = sva > 0 && !srvAgg && !pbpQualityForGame;
         const cell = (label, val, active, fmt = v => v.toFixed(3)) => (
           <div className={`stat-cell ${active ? '' : 'stat-cell-dim'}`}>
             <div className="stat-num">{active ? fmt(val) : '—'}</div>
@@ -163,11 +192,19 @@ export default function PlayerInspector({ p, onClose, nSets, categoryPgisTables 
             <div className="modal-section-lbl">EFFICIENCY</div>
             <div className="stat-eff-grid" style={{ borderBottom: 'none', paddingBottom: 0 }}>
               {cell('HIT%', p.hit_pct || 0, ta > 0)}
-              {cell('SRV%', srvPct,         sva > 0)}
+              {cell('SRV+',
+                srvPlus,
+                srvPlusActive,
+                v => `${Math.round(v * 100)}%`)}
               {cell('REC%', recPct,         rca > 0)}
               {cell('SET%', setPct,         sta > 0)}
               {cell('BLK+', blkPlus,        hasBlk && ns > 0, v => v.toFixed(2))}
             </div>
+            {srvPlusLoading && (
+              <div style={{ fontSize: '0.55rem', color: 'var(--muted)', marginTop: '0.2rem', fontFamily: "'JetBrains Mono',monospace" }}>
+                loading SRV+…
+              </div>
+            )}
           </>
         );
       })()}

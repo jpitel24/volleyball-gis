@@ -6,6 +6,7 @@ import { getSchoolColors } from '../data/schoolColors.js';
 import TeamChip from './TeamChip.jsx';
 import { hrefFor, navigate } from '../lib/router.js';
 import { getTeamDisplayName } from '../data/teamNicknames.js';
+import { loadPbpQualityForYear } from '../lib/DataContext.jsx';
 
 // A player "participated" if they have any non-zero counting stat line.
 // This is the visibility predicate for the roster grid and tug-of-war —
@@ -173,10 +174,28 @@ function TeamSection({ mg, teamName, teamNameFull, side, matchRanks, gameId, rpi
 export default function GameReport({ gameId, mg, year, isMock, rpiByYear, categoryPgisTables }) {
   const ref = useRef(null);
   const [selectedPlayer, setSelectedPlayer] = useState(null);
+  const [pbpQuality, setPbpQuality] = useState(null);
 
   useEffect(() => {
     ref.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }, [mg]);
+
+  // Lazy-load the per-match PBP-quality file for this game's year.
+  // One per-year file covers every game in that season, so navigating
+  // between games in the same year hits the cache.
+  const gameYearForFetch = mg.season || year;
+  useEffect(() => {
+    let cancelled = false;
+    if (!gameYearForFetch) return;
+    loadPbpQualityForYear(gameYearForFetch).then(data => {
+      if (!cancelled) setPbpQuality(data);
+    });
+    return () => { cancelled = true; };
+  }, [gameYearForFetch]);
+
+  // Pull the current game's entry out of the loaded file. Shape:
+  //   pbpQualityForGame[set_num_str][player_key|school_key] = { srv, rcv, atk, set }
+  const pbpQualityForGame = (pbpQuality && gameId != null) ? pbpQuality[String(gameId)] : null;
 
   const matchRanks = new Map();
   [...mg.players]
@@ -276,6 +295,7 @@ export default function GameReport({ gameId, mg, year, isMock, rpiByYear, catego
           onClose={() => setSelectedPlayer(null)}
           nSets={mg.nSets}
           categoryPgisTables={categoryPgisTables}
+          pbpQualityForGame={pbpQualityForGame}
         />
       )}
 

@@ -259,34 +259,40 @@ export function BlockCell({ value, sets, totals }) {
   );
 }
 
-// AST%: assist rate per set = (sets that produced a kill on the next
-// touch) / total sets. Tier-colored against the qualified-cohort
-// distribution (avg 31.5%, top decile ≥ 40%). Hover surfaces the
-// underlying delivery breakdown plus successPct ("did the set
-// deliver to a hitter at all?").
+// SET HIT%: hitting % off this setter — (kills − errors) / attempts,
+// counted over ATTACK touches that followed this player's SET touches.
+// Measures how effectively the setter's hitters converted the balls
+// this setter delivered. Tier colors match hitter HIT% norms (anything
+// ≥.300 is strong). Hover surfaces hit breakdown + delivery breakdown.
 export function SetCell({ sq }) {
-  if (!sq || (sq.total || 0) === 0) {
+  if (!sq || (sq.total || 0) === 0 || sq.hitPctOffSets == null) {
     return <td style={{ textAlign: 'right', opacity: 0.5 }}>—</td>;
   }
   let color;
-  if      (sq.assistPct >= 0.40) color = 'var(--green)';
-  else if (sq.assistPct >= 0.35) color = 'var(--accent)';
-  else if (sq.assistPct >= 0.30) color = 'var(--yellow)';
-  else                           color = 'var(--red)';
+  if      (sq.hitPctOffSets >= 0.350) color = 'var(--green)';
+  else if (sq.hitPctOffSets >= 0.275) color = 'var(--accent)';
+  else if (sq.hitPctOffSets >= 0.200) color = 'var(--yellow)';
+  else                                color = 'var(--red)';
   const style = sq.qualified ? advQualifiedStyle(color) : advSmallSampleStyle(color);
   const pct = (k) => Math.round((sq[k] || 0) * 100);
+  const hos = (sq.hosAttempts || 0);
+  const kills = (sq.hosKills || 0);
+  const errs  = (sq.hosErrors || 0);
   const tooltip = [
-    `${sq.total} sets${sq.qualified ? '' : ' (below qualification threshold)'}`,
-    `Assist:  ${sq.great} (${pct('assistPct')}%) — set produced a kill on next touch`,
-    `Success: ${sq.great + sq.good} (${pct('successPct')}%) — set delivered for an attack`,
-    `  └ Great: ${sq.great} (${pct('greatPct')}%) — kill on next touch (=assist)`,
-    `  └ Good:  ${sq.good}  (${pct('goodPct')}%)  — attack happened, not a kill`,
-    `Bad:     ${sq.bad}    (${pct('badPct')}%)    — no attack on next touch (net fault, etc.)`,
-    `Error:   ${sq.error}  (${pct('errorPct')}%)  — set error terminal`,
+    `${hos} attacks off this setter's sets${sq.qualified ? '' : ' (below qualification threshold)'}`,
+    `Hit %:   ${sq.hitPctOffSets.toFixed(3)} — (kills − errors) / attempts`,
+    `  Kills:  ${kills}`,
+    `  Errors: ${errs}`,
+    ``,
+    `Delivery (${sq.total} sets):`,
+    `  Assist:  ${sq.great} (${pct('assistPct')}%) — set produced a kill`,
+    `  Success: ${sq.great + sq.good} (${pct('successPct')}%) — set delivered for an attack`,
+    `  Bad:     ${sq.bad}    (${pct('badPct')}%)    — no attack on next touch`,
+    `  Error:   ${sq.error}  (${pct('errorPct')}%)  — set error terminal`,
   ].join('\n');
   return (
     <td style={style} title={tooltip}>
-      {pct('assistPct')}%{sq.qualified ? '' : '*'}
+      {sq.hitPctOffSets.toFixed(3).replace(/^0/, '')}{sq.qualified ? '' : '*'}
     </td>
   );
 }
@@ -447,7 +453,7 @@ function PlayerCard({ player, expanded, onToggle, expandedSeason, onToggleSeason
                 <th style={{ textAlign: 'right' }} title={COL_TIPS.pGIS}>pGIS</th>
                 <th style={{ textAlign: 'right' }} title={COL_TIPS['REC%']}>REC%</th>
                 <th style={{ textAlign: 'right' }} title={COL_TIPS['SRV+']}>SRV+</th>
-                <th style={{ textAlign: 'right' }} title={COL_TIPS['AST%']}>AST%</th>
+                <th style={{ textAlign: 'right' }} title={COL_TIPS['SET HIT%']}>SET HIT%</th>
                 <th style={{ textAlign: 'right' }} title={COL_TIPS['BLK+']}>BLK+</th>
                 <th style={{ textAlign: 'right', opacity: 0.6 }} title={COL_TIPS['T50 G']}>T50 G</th>
                 <th style={{ textAlign: 'right', opacity: 0.6 }} title={COL_TIPS['T50 GIS/S']}>T50 GIS/S</th>

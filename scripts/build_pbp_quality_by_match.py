@@ -39,6 +39,13 @@ if they recorded ≥1 touch of that type in that set):
                      errors (we lost the rally on this SET touch).
                      Emitted as [attempts, assists, errors]
 
+  hos (hit-off-set) — attack outcomes following THIS player's SET
+                     touches. For every SET this player had whose next
+                     touch was an ATTACK by their own team, counts
+                     attempts / kills / errors of that follow-up attack.
+                     Powers "hitting-% off this setter's sets" in the
+                     Games tool. Emitted as [attempts, kills, errors].
+
 Output schema (JSON):
   {
     "<contest_id>": {
@@ -47,7 +54,8 @@ Output schema (JSON):
           "srv": [total, ace, great, good, bad, error],
           "rcv": [total, great, good, bad, error],
           "atk": [attempts, kills, errors],
-          "set": [attempts, assists, errors]
+          "set": [attempts, assists, errors],
+          "hos": [attempts, kills, errors]
         }
       }
     }
@@ -218,6 +226,47 @@ def main() -> None:
     )
     print(f"[pbpqm]   {len(set_grp):,} set (player,game,set) entries")
 
+    # ── HOS (hitting off setter's sets) ───────────────────────────────
+    # For every SET touch whose next touch is an ATTACK by the same
+    # team, credit the attack's kill/error back to the setter. Uses the
+    # per-ATTACK is_kill / is_error flags computed above (re-derived
+    # locally here because the previous ATTACK slice went through
+    # player_key filtering and may have dropped NaN-player rows the
+    # SET's next_touch refers to — joining on (contest_id, rally_id,
+    # touch_idx) directly against the full df is safer).
+    print("[pbpqm] classifying hit-off-set …")
+    atk_full = df[df["action"] == "ATTACK"][[
+        "contest_id", "rally_id", "touch_idx", "team",
+        "rally_terminal_type", "rally_winner_side",
+    ]].copy()
+    atk_full["is_kill_on_touch"] = (
+        (atk_full["rally_terminal_type"] == "KILL")
+        & (atk_full["rally_winner_side"] == atk_full["team"])
+    )
+    atk_full["is_error_on_touch"] = (
+        (atk_full["rally_terminal_type"] == "ATTACK_ERROR")
+        | ((atk_full["rally_terminal_type"] == "BLOCK") & (atk_full["rally_winner_side"] != atk_full["team"]))
+    )
+    atk_lookup = atk_full[[
+        "contest_id", "rally_id", "touch_idx", "is_kill_on_touch", "is_error_on_touch",
+    ]].rename(columns={"touch_idx": "next_touch_idx"})
+
+    hos_candidates = sets[
+        (sets["next_action"] == "ATTACK") & (sets["next_team"] == sets["team"])
+    ].copy()
+    hos_candidates["next_touch_idx"] = hos_candidates["touch_idx"] + 1
+    hos_joined = hos_candidates.merge(
+        atk_lookup, on=["contest_id", "rally_id", "next_touch_idx"], how="left",
+    )
+    hos_joined["is_kill_on_touch"]  = hos_joined["is_kill_on_touch"].fillna(False)
+    hos_joined["is_error_on_touch"] = hos_joined["is_error_on_touch"].fillna(False)
+    hos_grp = hos_joined.groupby(["contest_id", "set_num", "player_key", "school_key"]).agg(
+        attempts=("is_kill_on_touch", "size"),
+        kills=("is_kill_on_touch", "sum"),
+        errors=("is_error_on_touch", "sum"),
+    )
+    print(f"[pbpqm]   {len(hos_grp):,} hit-off-set (player,game,set) entries")
+
     # ── Assemble nested JSON ──────────────────────────────────────────
     print("[pbpqm] assembling output …")
     # out[contest_id][set_num][player_key|school_key] = { srv, rcv, atk, set }
@@ -238,6 +287,7 @@ def main() -> None:
                                       int(r["bad"]), int(r["error"])])
     add(atk_grp,   "atk", lambda r: [int(r["attempts"]), int(r["kills"]), int(r["errors"])])
     add(set_grp,   "set", lambda r: [int(r["attempts"]), int(r["assists"]), int(r["errors"])])
+    add(hos_grp,   "hos", lambda r: [int(r["attempts"]), int(r["kills"]), int(r["errors"])])
 
     out_path.parent.mkdir(parents=True, exist_ok=True)
     with out_path.open("w", encoding="utf-8") as f:

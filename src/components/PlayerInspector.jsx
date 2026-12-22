@@ -12,19 +12,22 @@ import { gisTier, pgisLabel, posColor, computeCategoryGIS, computePGIS } from '.
 // elsewhere on the report (including another player card) doesn't
 // close it; instead, swapping cards updates `p`. Close via the X
 // button or pressing Escape.
-// Aggregate per-set serve counters for one (player, school) across all
-// sets of a match. Returns [total, ace, great, good, bad, error] or null
-// when the quality file isn't loaded yet or the player has no serves.
-function aggregateServeAcrossSets(pbpQualityForGame, playerKey) {
+// Aggregate per-set counters for one (player, school) across all sets
+// of a match, returning the summed counter array for the named
+// category key ('srv', 'rcv', 'atk', 'set', 'hos') or null when the
+// quality file isn't loaded yet or the player has no touches in that
+// category for this game. `arrLen` is the expected length of that
+// category's counter array; see build_pbp_quality_by_match.py.
+function aggregateAcrossSets(pbpQualityForGame, playerKey, catKey, arrLen) {
   if (!pbpQualityForGame || !playerKey) return null;
-  const agg = [0, 0, 0, 0, 0, 0];
+  const agg = new Array(arrLen).fill(0);
   let found = false;
   for (const setNum of Object.keys(pbpQualityForGame)) {
     const entry = pbpQualityForGame[setNum]?.[playerKey];
-    const srv = entry?.srv;
-    if (!srv) continue;
+    const arr = entry?.[catKey];
+    if (!arr) continue;
     found = true;
-    for (let i = 0; i < 6; i++) agg[i] += (srv[i] || 0);
+    for (let i = 0; i < arrLen; i++) agg[i] += (arr[i] || 0);
   }
   return found ? agg : null;
 }
@@ -163,24 +166,28 @@ export default function PlayerInspector({ p, onClose, nSets, categoryPgisTables,
         const hasBlk = (bs + ba + be) > 0;
         if (ta + sva + rca + sta === 0 && !hasBlk) return null;
         const recPct = rca > 0 ? (rca - (p.reception_errors || 0)) / rca : 0;
-        const setPct = sta > 0 ? ((p.assists || 0) - (p.set_errors || 0)) / sta : 0;
         // BLK+: (solos + 0.5 × assists − errors) / sets. Same formula as
         // the Seasons tool's BLK+ column. No qualification threshold at
         // the per-match scale — one game is always a small sample.
         const blkPlus = ns > 0 ? (bs + 0.5 * ba - be) / ns : 0;
-        // SRV+ per-game: (ace + great) / total, summed across all sets
-        // from the PBP-quality file. Same formula as the Seasons-tool
-        // SRV+ column. Falls back to "—" while the quality file is
-        // still loading or if no serve record was found for the player.
+        // Per-game stats derived from the PBP quality file. All fall
+        // back to "—" while the file is loading, or if no touch record
+        // was found for that category.
         const playerKey = p.name && p.team
           ? `${p.name.toLowerCase().trim()}|${p.team.toLowerCase().trim()}`
           : null;
-        const srvAgg = aggregateServeAcrossSets(pbpQualityForGame, playerKey);
+        // SRV+ per-game: (ace + great) / total.
+        const srvAgg = aggregateAcrossSets(pbpQualityForGame, playerKey, 'srv', 6);
         const srvPlus = (srvAgg && srvAgg[0] > 0)
-          ? (srvAgg[1] + srvAgg[2]) / srvAgg[0]
-          : 0;
-        const srvPlusActive = (srvAgg && srvAgg[0] > 0);
-        const srvPlusLoading = sva > 0 && !srvAgg && !pbpQualityForGame;
+          ? (srvAgg[1] + srvAgg[2]) / srvAgg[0] : 0;
+        const srvPlusActive = !!(srvAgg && srvAgg[0] > 0);
+        // SET HIT%: hitting % off this setter's sets.
+        // hos counter is [attempts, kills, errors].
+        const hosAgg = aggregateAcrossSets(pbpQualityForGame, playerKey, 'hos', 3);
+        const setHitPct = (hosAgg && hosAgg[0] > 0)
+          ? (hosAgg[1] - hosAgg[2]) / hosAgg[0] : 0;
+        const setHitActive = !!(hosAgg && hosAgg[0] > 0);
+        const pbpLoading = !pbpQualityForGame && (sva > 0 || sta > 0);
         const cell = (label, val, active, fmt = v => v.toFixed(3)) => (
           <div className={`stat-cell ${active ? '' : 'stat-cell-dim'}`}>
             <div className="stat-num">{active ? fmt(val) : '—'}</div>
@@ -197,12 +204,15 @@ export default function PlayerInspector({ p, onClose, nSets, categoryPgisTables,
                 srvPlusActive,
                 v => `${Math.round(v * 100)}%`)}
               {cell('REC%', recPct,         rca > 0)}
-              {cell('SET%', setPct,         sta > 0)}
+              {cell('SET HIT%',
+                setHitPct,
+                setHitActive,
+                v => v.toFixed(3))}
               {cell('BLK+', blkPlus,        hasBlk && ns > 0, v => v.toFixed(2))}
             </div>
-            {srvPlusLoading && (
+            {pbpLoading && (
               <div style={{ fontSize: '0.55rem', color: 'var(--muted)', marginTop: '0.2rem', fontFamily: "'JetBrains Mono',monospace" }}>
-                loading SRV+…
+                loading per-touch stats…
               </div>
             )}
           </>

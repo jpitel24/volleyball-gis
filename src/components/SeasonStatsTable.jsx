@@ -13,6 +13,12 @@
  */
 import { posColor, pgisLabel, COL_TIPS } from '../lib/gis.js';
 import TeamChip from './TeamChip.jsx';
+import { RecCell as RecLeaderCell, ServeCell as SrvLeaderCell,
+         SetCell as SetHitLeaderCell, BlockCell as BlkLeaderCell } from './QualityCells.jsx';
+
+// Re-exported so pages that imported these from SeasonStatsTable keep
+// working after the move to QualityCells.
+export { RecLeaderCell, SrvLeaderCell, SetHitLeaderCell, BlkLeaderCell };
 
 export function fmt(v, d = 2) {
   if (v == null || !Number.isFinite(v)) return '—';
@@ -31,52 +37,10 @@ export function PGISCell({ v }) {
   );
 }
 
-function tierColor(value, thresholds) {
-  if (!Number.isFinite(value)) return 'var(--muted)';
-  if (value >= thresholds[0]) return 'var(--green)';
-  if (value >= thresholds[1]) return 'var(--accent)';
-  if (value >= thresholds[2]) return 'var(--yellow)';
-  return 'var(--red)';
-}
-const smallSampleStyle = (color) => ({
-  textAlign: 'right', color, fontWeight: 500,
-  opacity: 0.55, fontStyle: 'italic',
-});
-const qualifiedStyle = (color) => ({
-  textAlign: 'right', color, fontWeight: 700,
-});
-
-export function RecLeaderCell({ rq }) {
-  if (!rq || (rq.total || 0) === 0) return <td style={{ textAlign: 'right', opacity: 0.5 }}>—</td>;
-  const color = tierColor(rq.greatPct, [0.50, 0.40, 0.30]);
-  const style = rq.qualified ? qualifiedStyle(color) : smallSampleStyle(color);
-  return <td style={style} title={`${rq.total} receptions`}>{Math.round(rq.greatPct * 100)}%{rq.qualified ? '' : '*'}</td>;
-}
-export function SrvLeaderCell({ sq }) {
-  if (!sq || (sq.total || 0) === 0) return <td style={{ textAlign: 'right', opacity: 0.5 }}>—</td>;
-  const color = tierColor(sq.effectivePct, [0.25, 0.20, 0.15]);
-  const style = sq.qualified ? qualifiedStyle(color) : smallSampleStyle(color);
-  return <td style={style} title={`${sq.total} serves`}>{Math.round(sq.effectivePct * 100)}%{sq.qualified ? '' : '*'}</td>;
-}
-export function SetHitLeaderCell({ sq }) {
-  if (!sq || (sq.total || 0) === 0 || sq.hitPctOffSets == null) {
-    return <td style={{ textAlign: 'right', opacity: 0.5 }}>—</td>;
-  }
-  const color = tierColor(sq.hitPctOffSets, [0.350, 0.275, 0.200]);
-  const style = sq.qualified ? qualifiedStyle(color) : smallSampleStyle(color);
-  return (
-    <td style={style} title={`${sq.hosAttempts || 0} attacks off this setter's sets`}>
-      {sq.hitPctOffSets.toFixed(3).replace(/^0/, '')}{sq.qualified ? '' : '*'}
-    </td>
-  );
-}
-export function BlkLeaderCell({ value, sets }) {
-  if (!Number.isFinite(value)) return <td style={{ textAlign: 'right', opacity: 0.5 }}>—</td>;
-  const color = tierColor(value, [1.5, 1.0, 0.5]);
-  const qualified = (sets || 0) >= 50;
-  const style = qualified ? qualifiedStyle(color) : smallSampleStyle(color);
-  return <td style={style} title={`${sets} sets`}>{value.toFixed(2)}{qualified ? '' : '*'}</td>;
-}
+// REC% / SRV+ / SET HIT% / BLK+ cells moved to QualityCells.jsx and
+// re-exported from this module so Seasons / Players / Teams share one
+// implementation. Hover tooltips now expose the full classification
+// breakdown rather than just the sample count.
 
 /**
  * The table itself. Set `showTeam=false` to drop the Team column
@@ -124,7 +88,7 @@ export default function SeasonStatsTable({ rows, showTeam = true, showYear = tru
               <RecLeaderCell rq={r.recQuality} />
               <SrvLeaderCell sq={r.srvQuality} />
               <SetHitLeaderCell sq={r.setQuality} />
-              <BlkLeaderCell value={r.blockEffPerSet} sets={r.sets} />
+              <BlkLeaderCell value={r.blockEffPerSet} sets={r.sets} totals={r.totals} />
               <td style={{ textAlign: 'right', opacity: 0.7 }}>{r.t50 ? r.t50.games : '—'}</td>
               <td style={{ textAlign: 'right', opacity: 0.7, color: 'var(--gisplus)' }}>{r.t50 ? fmt(r.t50.gisPlus) : '—'}</td>
               <td style={{ textAlign: 'right', opacity: 0.7 }}>

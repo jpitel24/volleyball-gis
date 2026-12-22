@@ -5,6 +5,8 @@ import { posColor, pgisLabel, posGroup, COL_TIPS } from '../lib/gis.js';
 import { useStickyYear } from '../lib/useStickyYear.js';
 import { getUrlFilter, useSyncUrlFilter } from '../lib/urlFilters.js';
 import TeamChip from './TeamChip.jsx';
+import { RecCell as RecLeaderCell, ServeCell as SrvLeaderCell,
+         SetCell as SetHitLeaderCell, BlockCell as BlkLeaderCell } from './QualityCells.jsx';
 
 const MAX_RESULTS = 100;
 
@@ -62,61 +64,10 @@ function PGISCell({ v }) {
   );
 }
 
-// Compact tier-colored cells for the leaderboard. Same coloring rules
-// as PlayerLookup's RecCell / ServeCell / SetCell / BlockCell — kept
-// inline here because the leaderboard cells are smaller and don't need
-// the per-row hover tooltips.
-function tierColor(value, thresholds) {
-  if (!Number.isFinite(value)) return 'var(--muted)';
-  if (value >= thresholds[0]) return 'var(--green)';
-  if (value >= thresholds[1]) return 'var(--accent)';
-  if (value >= thresholds[2]) return 'var(--yellow)';
-  return 'var(--red)';
-}
-// Small-sample rendering: when a player has SOME data but hasn't hit
-// the qualification threshold, show the value dimmed + italicized (with
-// a "*" suffix indicating unofficial) instead of an em-dash. Prevents
-// the tool from feeling broken at season start when nobody has yet
-// accumulated enough attempts to qualify.
-const smallSampleStyle = (color) => ({
-  textAlign: 'right', color, fontWeight: 500,
-  opacity: 0.55, fontStyle: 'italic',
-});
-const qualifiedStyle = (color) => ({
-  textAlign: 'right', color, fontWeight: 700,
-});
-
-function RecLeaderCell({ rq }) {
-  if (!rq || (rq.total || 0) === 0) return <td style={{ textAlign: 'right', opacity: 0.5 }}>—</td>;
-  const color = tierColor(rq.greatPct, [0.50, 0.40, 0.30]);
-  const style = rq.qualified ? qualifiedStyle(color) : smallSampleStyle(color);
-  return <td style={style} title={`${rq.total} receptions`}>{Math.round(rq.greatPct * 100)}%{rq.qualified ? '' : '*'}</td>;
-}
-function SrvLeaderCell({ sq }) {
-  if (!sq || (sq.total || 0) === 0) return <td style={{ textAlign: 'right', opacity: 0.5 }}>—</td>;
-  const color = tierColor(sq.effectivePct, [0.25, 0.20, 0.15]);
-  const style = sq.qualified ? qualifiedStyle(color) : smallSampleStyle(color);
-  return <td style={style} title={`${sq.total} serves`}>{Math.round(sq.effectivePct * 100)}%{sq.qualified ? '' : '*'}</td>;
-}
-function SetHitLeaderCell({ sq }) {
-  if (!sq || (sq.total || 0) === 0 || sq.hitPctOffSets == null) {
-    return <td style={{ textAlign: 'right', opacity: 0.5 }}>—</td>;
-  }
-  const color = tierColor(sq.hitPctOffSets, [0.350, 0.275, 0.200]);
-  const style = sq.qualified ? qualifiedStyle(color) : smallSampleStyle(color);
-  return (
-    <td style={style} title={`${sq.hosAttempts || 0} attacks off this setter's sets`}>
-      {sq.hitPctOffSets.toFixed(3).replace(/^0/, '')}{sq.qualified ? '' : '*'}
-    </td>
-  );
-}
-function BlkLeaderCell({ value, sets }) {
-  if (!Number.isFinite(value)) return <td style={{ textAlign: 'right', opacity: 0.5 }}>—</td>;
-  const color = tierColor(value, [1.5, 1.0, 0.5]);
-  const qualified = (sets || 0) >= 50;
-  const style = qualified ? qualifiedStyle(color) : smallSampleStyle(color);
-  return <td style={style} title={`${sets} sets`}>{value.toFixed(2)}{qualified ? '' : '*'}</td>;
-}
+// REC% / SRV+ / SET HIT% / BLK+ cells now come from QualityCells.jsx
+// via the import alias above so Seasons / Players / Teams render
+// identical hover tooltips (full classification breakdown, not just
+// sample count).
 
 // Build a flat list of rows, one per (player × season). All-Time mode
 // emits every qualifying season across 2022-2025, so a transfer like
@@ -792,7 +743,7 @@ export default function SeasonLookup() {
                   <RecLeaderCell rq={r.recQuality} />
                   <SrvLeaderCell sq={r.srvQuality} />
                   <SetHitLeaderCell sq={r.setQuality} />
-                  <BlkLeaderCell value={r.blockEffPerSet} sets={r.sets} />
+                  <BlkLeaderCell value={r.blockEffPerSet} sets={r.sets} totals={r.totals} />
                   <td style={{ textAlign: 'right', opacity: 0.7 }}>{r.t50 ? r.t50.games : '—'}</td>
                   <td style={{ textAlign: 'right', opacity: 0.7, color: 'var(--gisplus)' }}>{r.t50 ? fmt(r.t50.gisPlus) : '—'}</td>
                   <td style={{ textAlign: 'right', opacity: 0.7 }}>

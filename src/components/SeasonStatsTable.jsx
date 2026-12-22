@@ -58,11 +58,17 @@ export function SrvLeaderCell({ sq }) {
   const style = sq.qualified ? qualifiedStyle(color) : smallSampleStyle(color);
   return <td style={style} title={`${sq.total} serves`}>{Math.round(sq.effectivePct * 100)}%{sq.qualified ? '' : '*'}</td>;
 }
-export function AstLeaderCell({ sq }) {
-  if (!sq || (sq.total || 0) === 0) return <td style={{ textAlign: 'right', opacity: 0.5 }}>—</td>;
-  const color = tierColor(sq.assistPct, [0.40, 0.35, 0.30]);
+export function SetHitLeaderCell({ sq }) {
+  if (!sq || (sq.total || 0) === 0 || sq.hitPctOffSets == null) {
+    return <td style={{ textAlign: 'right', opacity: 0.5 }}>—</td>;
+  }
+  const color = tierColor(sq.hitPctOffSets, [0.350, 0.275, 0.200]);
   const style = sq.qualified ? qualifiedStyle(color) : smallSampleStyle(color);
-  return <td style={style} title={`${sq.total} sets`}>{Math.round(sq.assistPct * 100)}%{sq.qualified ? '' : '*'}</td>;
+  return (
+    <td style={style} title={`${sq.hosAttempts || 0} attacks off this setter's sets`}>
+      {sq.hitPctOffSets.toFixed(3).replace(/^0/, '')}{sq.qualified ? '' : '*'}
+    </td>
+  );
 }
 export function BlkLeaderCell({ value, sets }) {
   if (!Number.isFinite(value)) return <td style={{ textAlign: 'right', opacity: 0.5 }}>—</td>;
@@ -95,7 +101,7 @@ export default function SeasonStatsTable({ rows, showTeam = true, showYear = tru
             <th style={{ textAlign: 'right' }} title={COL_TIPS.pGIS}>pGIS</th>
             <th style={{ textAlign: 'right' }} title={COL_TIPS['REC%']}>REC%</th>
             <th style={{ textAlign: 'right' }} title={COL_TIPS['SRV+']}>SRV+</th>
-            <th style={{ textAlign: 'right' }} title={COL_TIPS['AST%']}>AST%</th>
+            <th style={{ textAlign: 'right' }} title={COL_TIPS['SET HIT%']}>SET HIT%</th>
             <th style={{ textAlign: 'right' }} title={COL_TIPS['BLK+']}>BLK+</th>
             <th style={{ textAlign: 'right', opacity: 0.6 }} title={COL_TIPS['T50 G']}>T50 G</th>
             <th style={{ textAlign: 'right', opacity: 0.6 }} title={COL_TIPS['T50 GIS+/S']}>T50 GIS+/S</th>
@@ -117,7 +123,7 @@ export default function SeasonStatsTable({ rows, showTeam = true, showYear = tru
               <PGISCell v={r.pGIS} />
               <RecLeaderCell rq={r.recQuality} />
               <SrvLeaderCell sq={r.srvQuality} />
-              <AstLeaderCell sq={r.setQuality} />
+              <SetHitLeaderCell sq={r.setQuality} />
               <BlkLeaderCell value={r.blockEffPerSet} sets={r.sets} />
               <td style={{ textAlign: 'right', opacity: 0.7 }}>{r.t50 ? r.t50.games : '—'}</td>
               <td style={{ textAlign: 'right', opacity: 0.7, color: 'var(--gisplus)' }}>{r.t50 ? fmt(r.t50.gisPlus) : '—'}</td>

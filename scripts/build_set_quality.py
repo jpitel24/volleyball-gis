@@ -20,8 +20,10 @@ Classification rules (per user spec):
              walking terminals and attributing to rally_terminal_player.
 
 Headline metrics:
-  successPct = (great + good) / total      "did the setter deliver?"
-  assistPct  = great / total                fraction of sets producing a kill
+  successPct      = (great + good) / total              "did the setter deliver?"
+  assistPct       = great / total                        fraction of sets producing a kill
+  hitPctOffSets   = (hos_kills - hos_errors) / hos_atts  hitting % the setter's hitters produced
+                                                         off this setter's deliveries
 
 No setter list / no opponent setter list / no position map needed —
 the player on the SET row IS the setter being rated, and the
@@ -157,6 +159,48 @@ def main() -> None:
             grouped[col] = 0
         grouped[col] = grouped[col].fillna(0).astype(int)
 
+    # ── HOS (hitting off the setter's sets) ───────────────────────────
+    # For every SET touch whose next touch is an ATTACK by the same
+    # team, credit the attack's kill/error back to the setter. Joins
+    # SET rows at touch_idx → ATTACK rows at touch_idx+1 within the
+    # same rally and attributes per-attack outcomes.
+    print("[setq] classifying hit-off-set …")
+    atk_full = df[df["action"] == "ATTACK"][[
+        "contest_id", "rally_id", "touch_idx", "team",
+        "rally_terminal_type", "rally_winner_side",
+    ]].copy()
+    atk_full["is_kill_on_touch"] = (
+        (atk_full["rally_terminal_type"] == "KILL")
+        & (atk_full["rally_winner_side"] == atk_full["team"])
+    )
+    atk_full["is_error_on_touch"] = (
+        (atk_full["rally_terminal_type"] == "ATTACK_ERROR")
+        | ((atk_full["rally_terminal_type"] == "BLOCK") & (atk_full["rally_winner_side"] != atk_full["team"]))
+    )
+    atk_lookup = atk_full[[
+        "contest_id", "rally_id", "touch_idx", "is_kill_on_touch", "is_error_on_touch",
+    ]].rename(columns={"touch_idx": "next_touch_idx"})
+
+    hos_candidates = sets[same_team_attack].copy()
+    hos_candidates["next_touch_idx"] = hos_candidates["touch_idx"] + 1
+    hos_joined = hos_candidates.merge(
+        atk_lookup, on=["contest_id", "rally_id", "next_touch_idx"], how="left",
+    )
+    hos_joined["is_kill_on_touch"]  = hos_joined["is_kill_on_touch"].fillna(False)
+    hos_joined["is_error_on_touch"] = hos_joined["is_error_on_touch"].fillna(False)
+    hos_season = hos_joined.groupby(["player_key", "school_key", "school"]).agg(
+        hos_attempts=("is_kill_on_touch", "size"),
+        hos_kills=("is_kill_on_touch", "sum"),
+        hos_errors=("is_error_on_touch", "sum"),
+    ).reset_index()
+    print(f"[setq]   {len(hos_season):,} setters with ≥1 hit-off-set")
+
+    grouped = grouped.merge(
+        hos_season, on=["player_key", "school_key", "school"], how="left",
+    )
+    for col in ("hos_attempts", "hos_kills", "hos_errors"):
+        grouped[col] = grouped[col].fillna(0).astype(int)
+
     grouped["total"]      = grouped["great"] + grouped["good"] + grouped["bad"] + grouped["error"]
     grouped["greatPct"]   = grouped["great"]              / grouped["total"]
     grouped["goodPct"]    = grouped["good"]               / grouped["total"]
@@ -164,6 +208,14 @@ def main() -> None:
     grouped["errorPct"]   = grouped["error"]              / grouped["total"]
     grouped["successPct"] = (grouped["great"] + grouped["good"]) / grouped["total"]
     grouped["assistPct"]  = grouped["great"]              / grouped["total"]
+    grouped["hitPctOffSets"] = (
+        (grouped["hos_kills"] - grouped["hos_errors"]) /
+        grouped["hos_attempts"].where(grouped["hos_attempts"] > 0, 1)
+    )
+    # NaN-safe: where hos_attempts == 0, the divisor was swapped to 1
+    # but the numerator is also 0, so hitPctOffSets ends at 0. Convert
+    # to None at serialization time (below) so the frontend can tell
+    # "no sets delivered" from "zero efficiency".
     grouped["qualified"]  = grouped["total"] >= MIN_SETS_QUALIFIED
 
     # ── Build JSON ─────────────────────────────────────────────────────
@@ -174,20 +226,25 @@ def main() -> None:
         if pd.isna(pk) or pd.isna(sk) or not pk or not sk:
             continue
         key = f"{pk}|{sk}|{year}"
+        hos_atts = int(row["hos_attempts"])
         out[key] = {
-            "total":      int(row["total"]),
-            "great":      int(row["great"]),
-            "good":       int(row["good"]),
-            "bad":        int(row["bad"]),
-            "error":      int(row["error"]),
-            "greatPct":   round(float(row["greatPct"]),   4),
-            "goodPct":    round(float(row["goodPct"]),    4),
-            "badPct":     round(float(row["badPct"]),     4),
-            "errorPct":   round(float(row["errorPct"]),   4),
-            "successPct": round(float(row["successPct"]), 4),
-            "assistPct":  round(float(row["assistPct"]),  4),
-            "qualified":  bool(row["qualified"]),
-            "school":     row["school"],
+            "total":         int(row["total"]),
+            "great":         int(row["great"]),
+            "good":          int(row["good"]),
+            "bad":           int(row["bad"]),
+            "error":         int(row["error"]),
+            "greatPct":      round(float(row["greatPct"]),   4),
+            "goodPct":       round(float(row["goodPct"]),    4),
+            "badPct":        round(float(row["badPct"]),     4),
+            "errorPct":      round(float(row["errorPct"]),   4),
+            "successPct":    round(float(row["successPct"]), 4),
+            "assistPct":     round(float(row["assistPct"]),  4),
+            "hosAttempts":   hos_atts,
+            "hosKills":      int(row["hos_kills"]),
+            "hosErrors":     int(row["hos_errors"]),
+            "hitPctOffSets": round(float(row["hitPctOffSets"]), 4) if hos_atts > 0 else None,
+            "qualified":     bool(row["qualified"]),
+            "school":        row["school"],
         }
 
     out_path.parent.mkdir(parents=True, exist_ok=True)

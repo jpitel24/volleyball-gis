@@ -85,7 +85,7 @@ export const COL_TIPS = {
   pGIS:        'Positional pGIS — 0-10 score placing this player’s GIS+/S in the percentile distribution of D1 players at the same position group',
   'REC%':      'Reception quality — % of passes that led to a setter-on-2nd + kill-on-3rd sequence. Requires ≥50 receptions to qualify; unqualified values show dimmed with *',
   'SRV+':      'Effective serve % — ace + serves where we scored within 3 touches of the reception. Requires ≥100 serves to qualify; unqualified values show dimmed with *',
-  'AST%':      'Assist rate — % of set attempts that produced a kill on the immediate next contact. Requires ≥200 sets to qualify; unqualified values show dimmed with *',
+  'SET HIT%':  'Hitting % off this setter — (kills − errors) / attempts on attacks that followed this player’s sets. A measure of how effective the hitters they set up actually were. Requires ≥200 sets to qualify; unqualified values show dimmed with *',
   'BLK+':      'Net blocks per set — (solos + 0.5 × assists − errors) / sets. Requires ≥50 sets to qualify; unqualified values show dimmed with *',
   'T50 G':     'Games played against RPI Top-50 opponents (opponent quality proxy)',
   'T50 GIS/S': 'GIS per set — restricted to games vs RPI Top-50 opponents. Isolates how the player performs against elite competition',

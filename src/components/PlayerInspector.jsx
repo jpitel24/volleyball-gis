@@ -139,13 +139,22 @@ export default function PlayerInspector({ p, onClose, nSets, categoryPgisTables 
         const sva   = p.serve_attempts     || 0;
         const rca   = p.reception_attempts || 0;
         const sta   = p.set_attempts       || 0;
-        if (ta + sva + rca + sta === 0) return null;
+        const bs    = p.block_solos        || 0;
+        const ba    = p.block_assists      || 0;
+        const be    = p.blocking_errors    || 0;
+        const ns    = p.ns                 || 0;
+        const hasBlk = (bs + ba + be) > 0;
+        if (ta + sva + rca + sta === 0 && !hasBlk) return null;
         const srvPct = sva > 0 ? ((p.service_aces || 0) - (p.service_errors || 0)) / sva : 0;
         const recPct = rca > 0 ? (rca - (p.reception_errors || 0)) / rca : 0;
         const setPct = sta > 0 ? ((p.assists || 0) - (p.set_errors || 0)) / sta : 0;
-        const cell = (label, val, active) => (
+        // BLK+: (solos + 0.5 × assists − errors) / sets. Same formula as
+        // the Seasons tool's BLK+ column. No qualification threshold at
+        // the per-match scale — one game is always a small sample.
+        const blkPlus = ns > 0 ? (bs + 0.5 * ba - be) / ns : 0;
+        const cell = (label, val, active, fmt = v => v.toFixed(3)) => (
           <div className={`stat-cell ${active ? '' : 'stat-cell-dim'}`}>
-            <div className="stat-num">{active ? val.toFixed(3) : '—'}</div>
+            <div className="stat-num">{active ? fmt(val) : '—'}</div>
             <div className="stat-lbl">{label}</div>
           </div>
         );
@@ -157,6 +166,7 @@ export default function PlayerInspector({ p, onClose, nSets, categoryPgisTables 
               {cell('SRV%', srvPct,         sva > 0)}
               {cell('REC%', recPct,         rca > 0)}
               {cell('SET%', setPct,         sta > 0)}
+              {cell('BLK+', blkPlus,        hasBlk && ns > 0, v => v.toFixed(2))}
             </div>
           </>
         );

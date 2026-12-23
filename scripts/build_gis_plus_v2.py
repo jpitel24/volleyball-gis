@@ -1,39 +1,46 @@
 """
-build_gis_plus_v2.py — Phase 7 GIS+ builder.
+build_gis_plus_v2.py — GIS+ builder (Phase 7B: position-aware efficiency).
 
-Reads per-match box scores + per-match efficiency aggregates + season-
-pooled efficiency baselines, applies the per-skill multiplier formula
-on a per-match basis, and writes a per-match GIS+ CSV.
+Reads per-match box scores, per-match PBP efficiency tiers, per-set
+hit-off-set (HOS) touches, per-season efficiency baselines keyed by
+position group, and opponent RPI; applies the per-skill percentile-
+mapped multiplier formula on a per-match basis, and writes a per-match
+GIS+ CSV.
 
-GIS+ formula (per match):
-    positive_atk = Kills                              × 1.0   × m_atk
-    positive_blk = (BlockSolos + 0.5*BlockAssists)    × 1.0   × m_blk
-    positive_set = Assists                            × 0.5   × m_set
-    positive_srv = Aces                               × 1.0   × m_srv
-    positive_rec = (RetAtt − RErr)                    × 0.25  × m_rec
-    positive_dig = Digs                               × 0.25  × m_dig
+Efficiency metrics (headline rates matching the frontend QualityCells):
+    attack     HIT%     (Kills − Errors) / TotalAttacks
+    serving    SRV+     (srv_ace + srv_great) / srv_total
+    receiving  REC%     rec_great / rec_total
+    setting    SET HIT% (hos_kills − hos_errors) / hos_attempts
+    defense    DIG+     dig_great / dig_total
 
-    errors_total = Errors + BErr + BHE + SErr + RErr
+Block has NO efficiency modifier — raw volume only (m_blk = 1.0).
 
-    GIS+ = (Σ positive_*  −  errors_total) × OpponentModifier
-
-Per-skill multiplier (computed per-match using season baselines):
-    eff      = per-match scalar  (e.g. hitting %, REC scalar, etc.)
-    z        = (eff − season_median) / season_sd
-    m_raw    = 1 + k × z
-    trust    = attempts / (attempts + N0)
-    m_shrunk = trust × m_raw + (1 − trust) × 1.0
-    m_final  = max(m_shrunk, FLOOR)
+Per-skill multiplier (percentile mapping + shrinkage):
+    pct     = position-group percentile of eff in the season ladder
+    m_raw   = 0.6 + 0.8 × pct               (range [0.6, 1.4])
+    trust   = attempts / (attempts + N0)
+    m_final = trust × m_raw + (1 − trust) × 1.0
 
 Players with zero attempts in a skill get m = 1.0 (no signal, no adjustment).
 
-Phase 7A intentionally drops the SetLeverageModifier — leverage is
-deferred to Phase 7B (per-event leverage from score state).
+GIS+ formula (per match):
+    positive_atk = Kills × 1.0 × m_atk
+    positive_blk = (BlockSolos + 0.5·BlockAssists) × 1.0            # no modifier
+    positive_set = Assists × 0.5 × m_set
+    positive_srv = Aces × 1.0 × m_srv
+    positive_rec = (RetAtt − RErr) × 0.25 × m_rec
+    positive_dig = Digs × 0.25 × m_dig
+
+    errors_total = Errors + BErr + BHE + SErr + RErr
+    raw_gis_plus = Σ positive_* − errors_total
+    GIS+         = raw_gis_plus × OpponentModifier (flipped for negatives)
 
 Inputs:
     public/data/wvb_playermatch_div1_<year>.csv
     scripts/.pbp-build/per_match_efficiency_<year>.parquet
-    public/data/efficiency_baselines.json
+    public/data/wvb_pbp_quality_by_match_<year>.json   (HOS counters)
+    public/data/efficiency_baselines.json              (nested per position)
     public/data/historical_rpi.json
 
 Output:
@@ -41,16 +48,19 @@ Output:
 
 Usage:
     py -X utf8 scripts/build_gis_plus_v2.py --year 2024
-    py -X utf8 scripts/build_gis_plus_v2.py --year all  (runs 2022-25)
+    py -X utf8 scripts/build_gis_plus_v2.py --year all
 """
 from __future__ import annotations
 
 import argparse
+import bisect
+import csv
 import json
 import math
 import re
 import sys
 import time
+from collections import defaultdict
 from pathlib import Path
 
 import pandas as pd
@@ -58,24 +68,24 @@ import pandas as pd
 DATA_DIR     = Path("public/data")
 PME_TEMPLATE = "scripts/.pbp-build/per_match_efficiency_{year}.parquet"
 CSV_TEMPLATE = "public/data/wvb_playermatch_div1_{year}.csv"
+PBP_QBM_TEMPLATE = "public/data/wvb_pbp_quality_by_match_{year}.json"
 RPI_PATH     = DATA_DIR / "historical_rpi.json"
 BL_PATH      = DATA_DIR / "efficiency_baselines.json"
 OUT_TEMPLATE = "public/data/gis_plus_v2_{year}.csv"
 
 # ── Multiplier parameters ─────────────────────────────────────────────────────
-K        = 0.15
-FLOOR    = 0.25
-# Per-match shrinkage prior — "attempts at which trust hits 50%"
+# "Attempts at which trust hits 50%" per skill. Larger N0 → slower trust growth.
 N0 = {
-    "reception": 10,
-    "serve":     8,
-    "set":       30,
+    "receiving": 10,
+    "serving":    8,
+    "setting":   30,
     "attack":    10,
-    "block":     3,
-    "dig":       8,
+    "defense":    8,
 }
+MOD_LO = 0.6   # endpoint when percentile = 0
+MOD_HI = 1.4   # endpoint when percentile = 1
 
-# ── Skill weights (kept identical to current build_gis_plus.py) ───────────────
+# ── Skill weights (unchanged from v1) ─────────────────────────────────────────
 WEIGHT = {
     "atk": 1.0,
     "blk": 1.0,
@@ -85,11 +95,27 @@ WEIGHT = {
     "dig": 0.25,
 }
 
-# ── Opponent modifier (lifted from build_gis_plus.py) ─────────────────────────
+# ── Opponent modifier (unchanged) ─────────────────────────────────────────────
 OPP_BOOST_CAP    = 1.20
 OPP_DISCOUNT_CAP = 0.55
 OPP_BOOST_PCT    = 0.20
 OPP_DISCOUNT_PCT = 0.45
+
+# ── Position group map (mirrors src/lib/gis.js and build_efficiency_baselines) ─
+POS_GROUP_MAP = {
+    "S":  "S",
+    "OH": "OH", "RS": "OH", "OPP": "OH", "OP": "OH", "O": "OH",
+    "OPPOSITE": "OH", "OPPO": "OH", "OUTSIDE": "OH", "OS": "OH",
+    "MB": "MB", "MH": "MB",
+    "L":  "L",  "DS": "L",  "LB": "L",
+}
+
+
+def pos_group(raw: str | None) -> str | None:
+    if not raw:
+        return None
+    key = str(raw).upper().split("/")[0].strip()
+    return POS_GROUP_MAP.get(key)
 
 
 def is_nan(x) -> bool:
@@ -129,22 +155,6 @@ def load_rpi(path: Path) -> dict:
 
 
 def resolve_season_rpi(rpi: dict, year: int) -> tuple[dict | None, int | None]:
-    """
-    Return (season_info, effective_year) for the requested `year`.
-
-    If `year` has no RPI data, walks back to the most recent prior year
-    that does. Emits a stderr note so downstream users know the fallback
-    was used.
-
-    Motivation: NCAA's official RPI doesn't publish for a new season
-    until several weeks in (typically mid-October). Until then, matches
-    from the current season need SOMETHING to score opponent quality
-    against — the prior season's final RPI is a solid approximation
-    (teams are highly correlated year-over-year) and gets recomputed
-    once real RPI publishes.
-
-    Returns (None, None) if no RPI data exists for `year` or any prior.
-    """
     for offset in range(0, 10):
         candidate = year - offset
         info = rpi.get(str(candidate)) or rpi.get(candidate)
@@ -174,58 +184,52 @@ def lookup_opp_rpi(opp_name: str, season_info: dict) -> float:
     rpi = season_info["teams"].get(norm)
     if rpi is not None and not is_nan(rpi):
         return rpi
-    return season_info["min"]    # non-D1 opp → season floor
+    return season_info["min"]
 
 
-# ── Multiplier formula ────────────────────────────────────────────────────────
+# ── Baseline lookup with position-group fallback ──────────────────────────────
 
-def multiplier(eff: float, attempts: int, baseline: dict, n0: int) -> float:
-    """Per-match multiplier with shrinkage. attempts=0 → 1.0 (no signal)."""
-    if attempts <= 0 or eff is None or math.isnan(eff):
+def pick_baseline(bl: dict, category: str, pg: str | None) -> dict | None:
+    """Return the baseline entry for (category, position group), with
+    fallbacks. For setting, MB setters are rare and the OH/MB attack
+    archetype doesn't apply; fall back to the Setter baseline."""
+    cat = bl.get(category) or {}
+    if pg and pg in cat:
+        return cat[pg]
+    if category == "setting" and pg == "MB" and "S" in cat:
+        return cat["S"]
+    return None
+
+
+# ── Percentile mapping + shrinkage multiplier ─────────────────────────────────
+
+def percentile_of(eff: float, ladder: list[float]) -> float:
+    """Position of `eff` in the sorted ladder as a fraction in [0, 1]."""
+    n = len(ladder)
+    if n == 0:
+        return 0.5
+    if eff <= ladder[0]:
+        return 0.0
+    if eff >= ladder[-1]:
         return 1.0
-    median = baseline["median"]
-    sd     = baseline["sd"]
-    if sd <= 0:
+    return bisect.bisect_right(ladder, eff) / n
+
+
+def multiplier(eff: float, attempts: int, baseline: dict | None, n0: int) -> float:
+    """Per-match multiplier via percentile mapping + shrinkage.
+    attempts <= 0 or missing baseline → 1.0 (no signal, no adjustment)."""
+    if baseline is None or attempts <= 0 or eff is None or (isinstance(eff, float) and math.isnan(eff)):
         return 1.0
-    z       = (eff - median) / sd
-    m_raw   = 1.0 + K * z
-    trust   = attempts / (attempts + n0)
-    m_shrunk = trust * m_raw + (1 - trust) * 1.0
-    return max(m_shrunk, FLOOR)
+    ladder = baseline.get("p") or []
+    if not ladder:
+        return 1.0
+    pct = percentile_of(eff, ladder)
+    m_raw = MOD_LO + (MOD_HI - MOD_LO) * pct
+    trust = attempts / (attempts + n0)
+    return trust * m_raw + (1.0 - trust) * 1.0
 
 
-# ── Per-skill efficiency scalars (per-match) ─────────────────────────────────
-
-def scalar_rec(row) -> tuple[float, int]:
-    total = row["rec_great"] + row["rec_good"] + row["rec_bad"]
-    if total <= 0:
-        return float("nan"), 0
-    g, o, b = row["rec_great"], row["rec_good"], row["rec_bad"]
-    return (g + 0.5 * o - b) / total, total
-
-
-def scalar_srv(row) -> tuple[float, int]:
-    total = row["srv_ace"] + row["srv_great"] + row["srv_good"] + row["srv_bad"] + row["srv_err"]
-    if total <= 0:
-        return float("nan"), 0
-    a, g, b, e = row["srv_ace"], row["srv_great"], row["srv_bad"], row["srv_err"]
-    return (a + 0.5 * g - 0.5 * b - e) / total, total
-
-
-def scalar_set(row) -> tuple[float, int]:
-    total = row["set_great"] + row["set_good"] + row["set_bad"] + row["set_err"]
-    if total <= 0:
-        return float("nan"), 0
-    return row["set_great"] / total, total
-
-
-def scalar_dig(row) -> tuple[float, int]:
-    total = row["dig_great"] + row["dig_good"] + row["dig_bad"]
-    if total <= 0:
-        return float("nan"), 0
-    g, o, b = row["dig_great"], row["dig_good"], row["dig_bad"]
-    return (g + 0.5 * o - b) / total, total
-
+# ── Per-skill scalars (match QualityCells rates) ─────────────────────────────
 
 def scalar_atk(row) -> tuple[float, int]:
     att = row["TotalAttacks"]
@@ -234,16 +238,83 @@ def scalar_atk(row) -> tuple[float, int]:
     return (row["Kills"] - row["Errors"]) / att, int(att)
 
 
-def scalar_blk(row) -> tuple[float, int]:
-    s = row["BlockSolos"]; a = row["BlockAssists"]; e = row["BErr"]
-    pos = s + 0.5 * a
-    total = pos + e
+def scalar_srv(row) -> tuple[float, int]:
+    total = (row["srv_ace"] + row["srv_great"] + row["srv_good"]
+             + row["srv_bad"] + row["srv_err"])
     if total <= 0:
         return float("nan"), 0
-    return (pos - e) / total, int(s + a + e)   # attempts = all block events
+    return (row["srv_ace"] + row["srv_great"]) / total, int(total)
 
 
-# ── Main per-year build ───────────────────────────────────────────────────────
+def scalar_rec(row) -> tuple[float, int]:
+    total = row["rec_great"] + row["rec_good"] + row["rec_bad"]
+    if total <= 0:
+        return float("nan"), 0
+    return row["rec_great"] / total, int(total)
+
+
+def scalar_set(row) -> tuple[float, int]:
+    """SET HIT% off-sets. Needs HOS counters joined onto the row."""
+    att = row.get("hos_att", 0) or 0
+    if att <= 0:
+        return float("nan"), 0
+    return (row["hos_k"] - row["hos_e"]) / att, int(att)
+
+
+def scalar_dig(row) -> tuple[float, int]:
+    total = row["dig_great"] + row["dig_good"] + row["dig_bad"]
+    if total <= 0:
+        return float("nan"), 0
+    return row["dig_great"] / total, int(total)
+
+
+# ── HOS per-match aggregation from pbp_quality_by_match.json ──────────────────
+
+def load_hos_per_match(year: int, cid_to_date: dict[int, str]
+                       ) -> dict[tuple, tuple[int, int, int]]:
+    """Returns {(date_key, player_key, school_key): (att, kills, errors)}.
+
+    The pbp_quality_by_match JSON is keyed by PBP contest_id, which uses a
+    DIFFERENT numbering from the box-score CSV's ContestID. So we translate
+    PBP contest_id → match_date via the per_match_efficiency parquet's
+    (contest_id, match_date) pairs, then key HOS by date (which uniquely
+    identifies a match across both number spaces, matching how the box
+    score and per-match efficiency are joined elsewhere in this builder)."""
+    path = Path(PBP_QBM_TEMPLATE.format(year=year))
+    if not path.exists():
+        print(f"[gisv2 {year}] WARN: {path} missing — SET HIT% will be unavailable",
+              file=sys.stderr)
+        return {}
+    data = json.loads(path.read_text(encoding="utf-8"))
+    out: dict[tuple, list[int]] = {}
+    for mid, sets in data.items():
+        date_key = cid_to_date.get(str(mid)) or cid_to_date.get(mid)
+        if not date_key:
+            continue
+        for set_num, players in sets.items():
+            if not isinstance(players, dict):
+                continue
+            for pkey, p in players.items():
+                hos = p.get("hos") if isinstance(p, dict) else None
+                if not hos or len(hos) < 3:
+                    continue
+                att, k, e = int(hos[0]), int(hos[1]), int(hos[2])
+                if att == 0 and k == 0 and e == 0:
+                    continue
+                parts = pkey.split("|", 1)
+                if len(parts) != 2:
+                    continue
+                player = parts[0].strip().lower()
+                school = parts[1].strip().lower()
+                key = (date_key, player, school)
+                agg = out.setdefault(key, [0, 0, 0])
+                agg[0] += att
+                agg[1] += k
+                agg[2] += e
+    return {k: tuple(v) for k, v in out.items()}
+
+
+# ── Per-year build ────────────────────────────────────────────────────────────
 
 def build_year(year: int, rpi: dict, bl: dict) -> Path:
     csv_path = Path(CSV_TEMPLATE.format(year=year))
@@ -261,16 +332,24 @@ def build_year(year: int, rpi: dict, bl: dict) -> Path:
     print(f"[gisv2 {year}] loading per-match efficiency …")
     pme = pd.read_parquet(pme_path)
 
-    # Normalize keys for join. Box-score CSV and PBP scrape use DIFFERENT
-    # ContestID number spaces (different NCAA stats subsystems), so we
-    # join on (date, player, school) — date is the only field that
-    # uniquely disambiguates conference rematches and tournament games.
+    # Build PBP contest_id → match_date map from the parquet — the JSON
+    # uses PBP contest_ids, which don't match the box-score ContestIDs.
+    cid_to_date = (pme[["contest_id", "match_date"]]
+                   .dropna()
+                   .drop_duplicates()
+                   .assign(match_date=lambda d: d["match_date"].astype("string").str.strip())
+                   .set_index("contest_id")["match_date"].to_dict())
+
+    print(f"[gisv2 {year}] loading HOS from pbp_quality_by_match …")
+    hos_map = load_hos_per_match(year, cid_to_date)
+    print(f"[gisv2 {year}]   {len(hos_map):,} (date × player × school) HOS entries")
+
+    # Join keys
     box["player_key"] = box["Player"].astype("string").str.lower().str.strip()
     box["school_key"] = box["Team"].astype("string").str.lower().str.strip()
-    box["date_key"]   = box["Date"].astype("string").str.strip()    # YYYY-MM-DD
+    box["date_key"]   = box["Date"].astype("string").str.strip()
     pme["date_key"]   = pme["match_date"].astype("string").str.strip()
 
-    # LEFT JOIN — players without PBP touches still get a row (with m_* = 1.0)
     pme_cols = [c for c in pme.columns
                 if c.startswith(("rec_", "srv_", "set_", "dig_"))]
     merged = box.merge(
@@ -281,43 +360,67 @@ def build_year(year: int, rpi: dict, bl: dict) -> Path:
         merged[c] = merged[c].fillna(0).astype("int32")
     print(f"[gisv2 {year}] {len(merged):,} player-match rows")
 
-    # ── RPI lookup per match → opponent modifier ─────────────────────────
-    season_info, effective_year = resolve_season_rpi(rpi, year)
+    # HOS join via (date_key, player_key, school_key)
+    def hos_lookup(r):
+        return hos_map.get((r["date_key"], r["player_key"], r["school_key"]),
+                           (0, 0, 0))
+
+    hos_vals = merged.apply(hos_lookup, axis=1)
+    merged["hos_att"] = [v[0] for v in hos_vals]
+    merged["hos_k"]   = [v[1] for v in hos_vals]
+    merged["hos_e"]   = [v[2] for v in hos_vals]
+
+    # Modal position per (player, team) for the year — stable position group
+    # across the whole season, so a hitter who serves one game doesn't suddenly
+    # get baselined against "S" for that match.
+    pos_counts: dict[tuple[str, str], dict[str, int]] = defaultdict(
+        lambda: defaultdict(int)
+    )
+    for _, r in merged[["player_key", "school_key", "P"]].iterrows():
+        p = str(r["P"]).strip() if pd.notna(r["P"]) else ""
+        if p:
+            pos_counts[(r["player_key"], r["school_key"])][p] += 1
+    modal_pos: dict[tuple[str, str], str] = {}
+    for key, dist in pos_counts.items():
+        modal_pos[key] = max(dist.items(), key=lambda x: x[1])[0]
+
+    merged["pos_group"] = merged.apply(
+        lambda r: pos_group(modal_pos.get((r["player_key"], r["school_key"]))),
+        axis=1,
+    )
+
+    # Opponent modifier
+    season_info, _ = resolve_season_rpi(rpi, year)
     if season_info is None:
         print(f"ERROR: no RPI data for {year} or any prior season",
               file=sys.stderr); sys.exit(1)
 
     print(f"[gisv2 {year}] computing opponent modifiers …")
-    opp_rpis  = merged["Opponent Team"].apply(lambda o: lookup_opp_rpi(o, season_info))
-    opp_mods  = opp_rpis.apply(lambda r: opp_modifier(r, season_info))
+    opp_rpis = merged["Opponent Team"].apply(lambda o: lookup_opp_rpi(o, season_info))
+    opp_mods = opp_rpis.apply(lambda r: opp_modifier(r, season_info))
     merged["OpponentRPI"]      = opp_rpis
     merged["OpponentModifier"] = opp_mods
 
-    # ── Per-row multipliers and positive GIS components ─────────────────
     print(f"[gisv2 {year}] computing per-match scalars + multipliers …")
-    bl_rec = bl["reception"]; bl_srv = bl["serve"]; bl_set = bl["set"]
-    bl_atk = bl["attack"];    bl_blk = bl["block"]; bl_dig = bl["dig"]
-
-    # Vectorize over the merged frame using apply (per-row), then expose
-    # the new columns. For ~120K rows / year this is acceptable (~2s each).
-    pme_count_cols = pme_cols   # whatever rec_/srv_/set_/dig_ columns came through
+    pme_count_cols = pme_cols
 
     def compute(row):
-        eff_rec, n_rec = scalar_rec(row)
+        pg = row["pos_group"]
+
+        eff_atk, n_atk = scalar_atk(row)
         eff_srv, n_srv = scalar_srv(row)
+        eff_rec, n_rec = scalar_rec(row)
         eff_set, n_set = scalar_set(row)
         eff_dig, n_dig = scalar_dig(row)
-        eff_atk, n_atk = scalar_atk(row)
-        eff_blk, n_blk = scalar_blk(row)
 
-        m_rec = multiplier(eff_rec, n_rec, bl_rec, N0["reception"])
-        m_srv = multiplier(eff_srv, n_srv, bl_srv, N0["serve"])
-        m_set = multiplier(eff_set, n_set, bl_set, N0["set"])
-        m_dig = multiplier(eff_dig, n_dig, bl_dig, N0["dig"])
-        m_atk = multiplier(eff_atk, n_atk, bl_atk, N0["attack"])
-        m_blk = multiplier(eff_blk, n_blk, bl_blk, N0["block"])
+        m_atk = multiplier(eff_atk, n_atk, pick_baseline(bl, "attack",    pg), N0["attack"])
+        m_srv = multiplier(eff_srv, n_srv, pick_baseline(bl, "serving",   pg), N0["serving"])
+        m_rec = multiplier(eff_rec, n_rec, pick_baseline(bl, "receiving", pg), N0["receiving"])
+        m_set = multiplier(eff_set, n_set, pick_baseline(bl, "setting",   pg), N0["setting"])
+        m_dig = multiplier(eff_dig, n_dig, pick_baseline(bl, "defense",   pg), N0["defense"])
+        m_blk = 1.0  # no modifier for block — raw volume only
 
-        # Positive volume per skill (no multiplier yet)
+        # Positive volumes
         vol_atk = row["Kills"]
         vol_blk = row["BlockSolos"] + 0.5 * row["BlockAssists"]
         vol_set = row["Assists"]
@@ -325,7 +428,6 @@ def build_year(year: int, rpi: dict, bl: dict) -> Path:
         vol_rec = row["RetAtt"] - row["RErr"]
         vol_dig = row["Digs"]
 
-        # With multipliers
         pos_atk = vol_atk * WEIGHT["atk"] * m_atk
         pos_blk = vol_blk * WEIGHT["blk"] * m_blk
         pos_set = vol_set * WEIGHT["set"] * m_set
@@ -336,8 +438,7 @@ def build_year(year: int, rpi: dict, bl: dict) -> Path:
         errors_total = (row["Errors"] + row["BErr"] + row["BHE"]
                         + row["SErr"] + row["RErr"])
 
-        # GIS: pre-multiplier, pre-opp-mod raw value. Matches v1 semantic
-        # ("when all modifiers equal 1.0, GIS+ reduces to GIS").
+        # Base GIS: volume only, no efficiency modifier, no opp modifier.
         gis = (vol_atk * WEIGHT["atk"]
              + vol_blk * WEIGHT["blk"]
              + vol_set * WEIGHT["set"]
@@ -347,29 +448,18 @@ def build_year(year: int, rpi: dict, bl: dict) -> Path:
              - errors_total)
 
         raw_gis_plus = pos_atk + pos_blk + pos_set + pos_srv + pos_rec + pos_dig - errors_total
-        # Opponent-modifier adjustment. For positive contributions the
-        # modifier scales as usual (>1 vs strong opp, <1 vs weak opp).
-        # For NEGATIVE contributions we flip the modifier symmetrically
-        # around 1.0 (opp' = 2 - opp) so a bad game against a WEAK team
-        # is punished more than the same bad game against a STRONG team.
-        # Rationale: struggling against elite competition is expected,
-        # so it shouldn't dig the score deeper; struggling against a
-        # weak opponent is the more damning signal.
+        # Flip opp modifier symmetrically for negatives: a bad game against
+        # a weak opponent should be punished more than vs. a strong one.
         opp = row["OpponentModifier"]
         eff_opp = opp if raw_gis_plus >= 0 else (2.0 - opp)
         gis_plus = raw_gis_plus * eff_opp
 
-        # HitPct passthrough (NCAA-style hitting %, defaults to 0 on no attempts)
         ta = row["TotalAttacks"]
         hit_pct = (row["Kills"] - row["Errors"]) / ta if ta > 0 else 0.0
-
-        # Passes: RetAtt - RErr (clean receptions). Used by pgis as a
-        # backwards-compat column.
         passes = vol_rec
 
-        # ContextMissing: True when PBP didn't cover this player-match
-        # (every tier count is zero across all four touch-derived skills).
-        ctx_missing = all(row[c] == 0 for c in pme_count_cols)
+        ctx_missing = (row["hos_att"] == 0
+                       and all(row[c] == 0 for c in pme_count_cols))
 
         return pd.Series({
             "HitPct": hit_pct,
@@ -384,6 +474,7 @@ def build_year(year: int, rpi: dict, bl: dict) -> Path:
             "raw_gis_plus": raw_gis_plus,
             "GIS_Plus":     gis_plus,
             "ContextMissing": ctx_missing,
+            "pos_group":     pg or "",
         })
 
     enriched = merged.apply(compute, axis=1)
@@ -400,9 +491,8 @@ def build_year(year: int, rpi: dict, bl: dict) -> Path:
         enriched,
     ], axis=1)
 
-    # Round float columns for clean output
     float_cols = [c for c in out.columns
-                  if c.startswith(("m_", "pos_"))
+                  if c.startswith(("m_", "pos_")) and c != "pos_group"
                   or c in ("OpponentRPI", "OpponentModifier", "HitPct",
                            "errors_total", "raw_gis_plus", "GIS", "GIS_Plus")]
     for c in float_cols:
@@ -418,11 +508,6 @@ def build_year(year: int, rpi: dict, bl: dict) -> Path:
 
 
 def concat_to_observations(years: list[int]) -> None:
-    """Concatenate per-year v2 CSVs into the two observation artifacts
-    the existing pipeline expects:
-      - public/data/gis_plus_observations.csv          (6 cols, shipped)
-      - scripts/gis_plus_observations_full_local.csv   (full schema, gitignored)
-    Replaces the v1 versions of both files."""
     SHIPPED_PATH = DATA_DIR / "gis_plus_observations.csv"
     FULL_LOCAL_PATH = Path("scripts/gis_plus_observations_full_local.csv")
 
@@ -441,10 +526,6 @@ def concat_to_observations(years: list[int]) -> None:
     combined = pd.concat(frames, ignore_index=True)
     print(f"[gisv2] combined: {len(combined):,} rows across {len(frames)} years")
 
-    # Full-local file: complete schema for the pgis builders. Drop the
-    # v2-only debug columns (m_*, pos_*, raw_gis_plus, errors_total) that
-    # the existing builders don't consume — keeps the schema as compatible
-    # with the v1 full_local file as possible.
     full_local_cols = [
         "Season", "ContestID", "Date", "Team", "Conference",
         "Opponent Team", "Opponent Conference", "Location",
@@ -462,9 +543,6 @@ def concat_to_observations(years: list[int]) -> None:
     print(f"[gisv2] wrote {FULL_LOCAL_PATH}  "
           f"({FULL_LOCAL_PATH.stat().st_size / (1024 * 1024):.1f} MB)")
 
-    # Shipped browser file: 6 cols matching the v1 gis_plus_observations.csv
-    # schema. src/lib/gisPlus.js reads exactly Season, Date, Team, Player,
-    # GIS, GIS_Plus from this file.
     shipped_cols = ["Season", "Date", "Team", "Player", "GIS", "GIS_Plus"]
     combined[shipped_cols].to_csv(SHIPPED_PATH, index=False)
     print(f"[gisv2] wrote {SHIPPED_PATH}  "
@@ -485,12 +563,6 @@ def main() -> None:
     for y in years:
         build_year(y, rpi, bl)
 
-    # concat_to_observations unions whatever per-year CSVs exist on disk —
-    # so single-year runs still refresh the shipped observations file by
-    # mixing the newly-built year's CSV with the frozen historical ones.
-    # Historical seasons (2022-2025) only need to be rebuilt on explicit
-    # --year all runs (offseason or when a formula changes); daily refreshes
-    # just concat the frozen CSVs plus the fresh 2026 output.
     all_years = [2022, 2023, 2024, 2025, 2026]
     concat_to_observations(all_years)
 

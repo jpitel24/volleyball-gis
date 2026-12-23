@@ -15,7 +15,7 @@ Runs the full data-refresh chain in dependency order:
   8. enrich_boxscores_from_pbp  — join tier counts → fill ServeAtt/SetAtt/SetErr
   9. 5× build_*_quality         — REC/SRV/SET/BLK/DIG quality JSONs
  10. identify_starters          — starter cohort across all years
- 11. compute_efficiency_baselines — pooled cohort baselines
+ 11. build_efficiency_baselines — per-position efficiency baselines
  12. build_gis_plus_v2 --year all — per-match GIS+ + concat observations
  13. build_pgis_tables + build_category_pgis_tables — percentile tables
 
@@ -252,12 +252,12 @@ def main() -> int:
         results.append(run_step("identify_starters",
             [PY, "-X", "utf8", str(SCRIPTS / "identify_starters.py")],
             dry_run=args.dry_run))
-        results.append(run_step("compute_efficiency_baselines",
+        results.append(run_step("build_efficiency_baselines",
             [PY, "-X", "utf8",
-             str(SCRIPTS / "compute_efficiency_baselines.py")],
+             str(SCRIPTS / "build_efficiency_baselines.py")],
             dry_run=args.dry_run))
     else:
-        for name in ("identify_starters", "compute_efficiency_baselines"):
+        for name in ("identify_starters", "build_efficiency_baselines"):
             print(f"\n━━━ {name} ━━━\n  SKIP (--skip-baselines)")
             results.append(StepResult(name=name, ok=True, duration_s=0.0,
                                       skipped=True, skip_reason="--skip-baselines"))

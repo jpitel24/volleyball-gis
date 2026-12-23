@@ -87,6 +87,8 @@ export const COL_TIPS = {
   'SRV+':      'Effective serve % — ace + serves where we scored within 3 touches of the reception. Requires ≥100 serves to qualify; unqualified values show dimmed with *',
   'SET HIT%':  'Hitting % off this setter — (kills − errors) / attempts on attacks that followed this player’s sets. A measure of how effective the hitters they set up actually were. Requires ≥200 sets to qualify; unqualified values show dimmed with *',
   'BLK+':      'Net blocks per set — (solos + 0.5 × assists − errors) / sets. Requires ≥50 sets to qualify; unqualified values show dimmed with *',
+  'DIG+':      'Dig transition-kill rate — % of digs that led to a kill by us within the next two touches (direct-attack kill on 2nd touch OR setter-on-2nd + kill on 3rd). Requires ≥50 digs to qualify; unqualified values show dimmed with *',
+  'DIG%':      'Dig offensive-opportunity rate — % of digs that at least kept us in attacking shape (great + good). Requires ≥50 digs to qualify; unqualified values show dimmed with *',
   'T50 G':     'Games played against RPI Top-50 opponents (opponent quality proxy)',
   'T50 GIS/S': 'GIS per set — restricted to games vs RPI Top-50 opponents. Isolates how the player performs against elite competition',
   'T50 GIS+/S':'GIS+ per set — restricted to games vs RPI Top-50 opponents. Same as GIS+/S but only over the quality-schedule subset',

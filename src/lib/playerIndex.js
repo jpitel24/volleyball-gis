@@ -323,6 +323,7 @@ export function loadPlayerIndex(
   receptionQuality = null,
   serveQuality = null,
   setQuality = null,
+  digQuality = null,
 ) {
   if (cachedPromise) return cachedPromise;
 
@@ -708,6 +709,7 @@ export function loadPlayerIndex(
         let recQuality = null;
         let srvQuality = null;
         let setQ       = null;
+        let digQ       = null;
         if (seasonTeam) {
           const teamKey = seasonTeam.toLowerCase().trim();
           const nameKey = (rec.name || '').toLowerCase().trim();
@@ -715,6 +717,7 @@ export function loadPlayerIndex(
           if (receptionQuality) recQuality = receptionQuality[lookupKey] || null;
           if (serveQuality)     srvQuality = serveQuality[lookupKey]     || null;
           if (setQuality)       setQ       = setQuality[lookupKey]       || null;
+          if (digQuality)       digQ       = digQuality[lookupKey]       || null;
         }
 
         // Block efficiency per set — derived from box-score totals,
@@ -763,6 +766,7 @@ export function loadPlayerIndex(
           recQuality,
           srvQuality,
           setQuality: setQ,
+          digQuality: digQ,
           blockEffPerSet,
         });
 

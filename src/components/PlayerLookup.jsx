@@ -160,11 +160,14 @@ function CategoryBreakdownPanel({ label, totals, sets, gis, gisPlus, posColorHex
 // rating": ≥50% great is elite, 40-50% solid, 30-40% average, <30%
 // below average. Hover tooltip surfaces the full Great/Good/Bad split
 // and total reception count.
-// The rich REC% / SRV+ / BLK+ / SET HIT% leader cells now live in
-// QualityCells.jsx so Seasons / Teams tools can render them identically.
-// Re-exported here to keep existing `import { RecCell, ... } from
-// './PlayerLookup.jsx'` call sites working.
-export { RecCell, ServeCell, BlockCell, SetCell } from './QualityCells.jsx';
+// The rich REC% / SRV+ / BLK+ / SET HIT% / DIG+ / DIG% leader cells
+// live in QualityCells.jsx so Seasons / Teams tools can render them
+// identically. Imported for use in this file's own table render, then
+// re-exported so existing `import { ... } from './PlayerLookup.jsx'`
+// call sites keep working.
+import { RecCell, ServeCell, BlockCell, SetCell,
+         DigEffCell, DigPctCell } from './QualityCells.jsx';
+export { RecCell, ServeCell, BlockCell, SetCell, DigEffCell, DigPctCell };
 
 function PGISChip({ v }) {
   if (v == null) return <span className="pb-chip">pGIS —</span>;
@@ -324,6 +327,8 @@ function PlayerCard({ player, expanded, onToggle, expandedSeason, onToggleSeason
                 <th style={{ textAlign: 'right' }} title={COL_TIPS['SRV+']}>SRV+</th>
                 <th style={{ textAlign: 'right' }} title={COL_TIPS['SET HIT%']}>SET HIT%</th>
                 <th style={{ textAlign: 'right' }} title={COL_TIPS['BLK+']}>BLK+</th>
+                <th style={{ textAlign: 'right' }} title={COL_TIPS['DIG+']}>DIG+</th>
+                <th style={{ textAlign: 'right' }} title={COL_TIPS['DIG%']}>DIG%</th>
                 <th style={{ textAlign: 'right', opacity: 0.6 }} title={COL_TIPS['T50 G']}>T50 G</th>
                 <th style={{ textAlign: 'right', opacity: 0.6 }} title={COL_TIPS['T50 GIS/S']}>T50 GIS/S</th>
                 <th style={{ textAlign: 'right', opacity: 0.6 }} title={COL_TIPS['T50 GIS+/S']}>T50 GIS+/S</th>
@@ -387,6 +392,8 @@ function PlayerCard({ player, expanded, onToggle, expandedSeason, onToggleSeason
                       <ServeCell sq={s.srvQuality} />
                       <SetCell sq={s.setQuality} />
                       <BlockCell value={s.blockEffPerSet} sets={s.sets} totals={s.totals} />
+                      <DigEffCell dq={s.digQuality} />
+                      <DigPctCell dq={s.digQuality} />
                       <td style={{ textAlign: 'right', opacity: 0.7 }}>{s.t50 ? s.t50.games : '—'}</td>
                       <td style={{ textAlign: 'right', opacity: 0.7 }}>{s.t50 ? fmt(s.t50.gis) : '—'}</td>
                       <td style={{ textAlign: 'right', opacity: 0.7, color: 'var(--gisplus)' }}>{s.t50 ? fmt(s.t50.gisPlus) : '—'}</td>
@@ -420,7 +427,7 @@ function PlayerCard({ player, expanded, onToggle, expandedSeason, onToggleSeason
 }
 
 export default function PlayerLookup({ onGameDeepLink }) {
-  const { pgisTables, rpiByYear, receptionQuality, serveQuality, setQuality, loading } = useData();
+  const { pgisTables, rpiByYear, receptionQuality, serveQuality, setQuality, digQuality, loading } = useData();
   const [index, setIndex]               = useState(null);
   const [indexErr, setIndexErr]         = useState(null);
   const [buildingIndex, setBuilding]    = useState(false);
@@ -468,11 +475,11 @@ export default function PlayerLookup({ onGameDeepLink }) {
     if (loading || !pgisTables) return;
     let cancelled = false;
     setBuilding(true);
-    loadPlayerIndex(pgisTables, rpiByYear, receptionQuality, serveQuality, setQuality)
+    loadPlayerIndex(pgisTables, rpiByYear, receptionQuality, serveQuality, setQuality, digQuality)
       .then(idx => { if (!cancelled) { setIndex(idx); setBuilding(false); } })
       .catch(err => { if (!cancelled) { setIndexErr(err?.message || String(err)); setBuilding(false); } });
     return () => { cancelled = true; };
-  }, [loading, pgisTables, rpiByYear, receptionQuality, serveQuality, setQuality]);
+  }, [loading, pgisTables, rpiByYear, receptionQuality, serveQuality, setQuality, digQuality]);
 
   // Only compute hits once the user has started searching (or picked a
   // position). Avoids rendering 8k+ cards when the tab first opens.

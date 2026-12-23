@@ -193,7 +193,13 @@ export default function PlayerInspector({ p, onClose, nSets, categoryPgisTables,
         const setHitPct = (hosAgg && hosAgg[0] > 0)
           ? (hosAgg[1] - hosAgg[2]) / hosAgg[0] : 0;
         const setHitActive = !!(hosAgg && hosAgg[0] > 0);
-        const pbpLoading = !pbpQualityForGame && (sva > 0 || sta > 0);
+        // DIG+ (GREAT%) and DIG% (GREAT + GOOD / total).
+        // dig counter is [total, great, good, bad].
+        const digAgg = aggregateAcrossSets(pbpQualityForGame, playerKey, 'dig', 4, selectedSets);
+        const digPlus = (digAgg && digAgg[0] > 0) ? (digAgg[1] / digAgg[0]) : 0;
+        const digPct  = (digAgg && digAgg[0] > 0) ? ((digAgg[1] + digAgg[2]) / digAgg[0]) : 0;
+        const digActive = !!(digAgg && digAgg[0] > 0);
+        const pbpLoading = !pbpQualityForGame && (sva > 0 || sta > 0 || (p.digs || 0) > 0);
         const cell = (label, val, active, fmt = v => v.toFixed(3)) => (
           <div className={`stat-cell ${active ? '' : 'stat-cell-dim'}`}>
             <div className="stat-num">{active ? fmt(val) : '—'}</div>
@@ -215,6 +221,14 @@ export default function PlayerInspector({ p, onClose, nSets, categoryPgisTables,
                 setHitActive,
                 v => v.toFixed(3))}
               {cell('BLK+', blkPlus,        hasBlk && ns > 0, v => v.toFixed(2))}
+              {cell('DIG+',
+                digPlus,
+                digActive,
+                v => `${Math.round(v * 100)}%`)}
+              {cell('DIG%',
+                digPct,
+                digActive,
+                v => `${Math.round(v * 100)}%`)}
             </div>
             {pbpLoading && (
               <div style={{ fontSize: '0.55rem', color: 'var(--muted)', marginTop: '0.2rem', fontFamily: "'JetBrains Mono',monospace" }}>

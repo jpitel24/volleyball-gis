@@ -38,6 +38,7 @@ export function DataProvider({ children }) {
     receptionQuality:   null,   // { "<player_key>|<school_key>|<year>": { ... } }
     serveQuality:       null,
     setQuality:         null,
+    digQuality:         null,
     loading:            true,
     error:              null,
   });
@@ -62,7 +63,7 @@ export function DataProvider({ children }) {
 
         const [
           pgisTables, rpiByYear, categoryPgisTables,
-          receptionQuality, serveQuality, setQuality,
+          receptionQuality, serveQuality, setQuality, digQuality,
         ] = await Promise.all([
           fetch('/data/pgis_tables.json').then(safeJson),
           fetch('/data/historical_rpi.json').then(safeJson),
@@ -70,10 +71,11 @@ export function DataProvider({ children }) {
           loadAcrossYears('/data/wvb_reception_quality_{year}.json'),
           loadAcrossYears('/data/wvb_serve_quality_{year}.json'),
           loadAcrossYears('/data/wvb_set_quality_{year}.json'),
+          loadAcrossYears('/data/wvb_dig_quality_{year}.json'),
         ]);
         setData({
           pgisTables, rpiByYear, categoryPgisTables,
-          receptionQuality, serveQuality, setQuality,
+          receptionQuality, serveQuality, setQuality, digQuality,
           loading: false, error: null,
         });
       } catch (e) {

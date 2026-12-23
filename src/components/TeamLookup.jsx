@@ -30,7 +30,7 @@ function PGISChip({ v, style }) {
 //   /teams/:slug/:year  → TeamDetail (season)
 // ──────────────────────────────────────────────────────────────────────
 export default function TeamLookup({ route, onGameDeepLink }) {
-  const { pgisTables, rpiByYear, receptionQuality, serveQuality, setQuality, loading } = useData();
+  const { pgisTables, rpiByYear, receptionQuality, serveQuality, setQuality, digQuality, loading } = useData();
   const [index, setIndex]            = useState(null);
   const [indexErr, setIndexErr]      = useState(null);
   const [buildingIndex, setBuilding] = useState(false);
@@ -39,11 +39,11 @@ export default function TeamLookup({ route, onGameDeepLink }) {
     if (loading || !pgisTables) return;
     let cancelled = false;
     setBuilding(true);
-    loadPlayerIndex(pgisTables, rpiByYear, receptionQuality, serveQuality, setQuality)
+    loadPlayerIndex(pgisTables, rpiByYear, receptionQuality, serveQuality, setQuality, digQuality)
       .then(idx => { if (!cancelled) { setIndex(idx); setBuilding(false); } })
       .catch(err => { if (!cancelled) { setIndexErr(err?.message || String(err)); setBuilding(false); } });
     return () => { cancelled = true; };
-  }, [loading, pgisTables, rpiByYear, receptionQuality, serveQuality, setQuality]);
+  }, [loading, pgisTables, rpiByYear, receptionQuality, serveQuality, setQuality, digQuality]);
 
   // Teams shown in the selector = union of all RPI D1 teams across the
   // years we hold. A team that a D1 team happened to play but that was
@@ -375,6 +375,7 @@ function collectTeamPlayerSeasons(index, teamName) {
         recQuality:     s.recQuality,
         srvQuality:     s.srvQuality,
         setQuality:     s.setQuality,
+        digQuality:     s.digQuality,
         blockEffPerSet: s.blockEffPerSet,
         totals:         s.totals,
       });

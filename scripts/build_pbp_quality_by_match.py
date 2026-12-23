@@ -46,6 +46,17 @@ if they recorded ≥1 touch of that type in that set):
                      Powers "hitting-% off this setter's sets" in the
                      Games tool. Emitted as [attempts, kills, errors].
 
+  dig (dig)        — 3-way quality on each DIG touch (same rules as
+                     build_dig_quality.py, broader GREAT definition):
+                       GREAT — kill by us within the next two touches
+                               (direct-attack kill on 2nd touch OR
+                               setter-on-2nd + attacker-kill on 3rd)
+                       GOOD  — setter on 2nd + our attack on 3rd that
+                               didn't terminate the rally
+                       BAD   — no setter on 2nd, no attack on 3rd, or
+                               attack errored / got stuffed
+                     Emitted as [total, great, good, bad].
+
 Output schema (JSON):
   {
     "<contest_id>": {
@@ -55,7 +66,8 @@ Output schema (JSON):
           "rcv": [total, great, good, bad, error],
           "atk": [attempts, kills, errors],
           "set": [attempts, assists, errors],
-          "hos": [attempts, kills, errors]
+          "hos": [attempts, kills, errors],
+          "dig": [total, great, good, bad]
         }
       }
     }
@@ -279,6 +291,86 @@ def main() -> None:
     )
     print(f"[pbpqm]   {len(hos_grp):,} hit-off-set (player,game,set) entries")
 
+    # ── DIG ───────────────────────────────────────────────────────────
+    # Mirrors build_dig_quality.py's classification (broader GREAT:
+    # kill-within-2-touches, direct + transition). Identifies each
+    # match's setters (top 1–2 by SET touches, ≥5 sets) then self-joins
+    # the digs to the 2nd and 3rd touches of the rally.
+    print("[pbpqm] classifying digs …")
+    _sets_for_setters = df[df["action"] == "SET"][["contest_id", "team", "player"]]
+    setter_counts = (
+        _sets_for_setters.groupby(["contest_id", "team", "player"])
+        .size().reset_index(name="set_count")
+    )
+    setter_counts = setter_counts[setter_counts["set_count"] >= 5]
+    setter_top = (
+        setter_counts.sort_values("set_count", ascending=False)
+        .groupby(["contest_id", "team"]).head(2).copy()
+    )
+    setter_top["_is_setter"] = True
+
+    _dig_keep = ["contest_id", "set_num", "rally_id", "touch_idx", "team", "action", "player"]
+    _second = df[_dig_keep].rename(columns={
+        "touch_idx": "_t2", "team": "second_team",
+        "action": "second_action", "player": "second_player",
+    })
+    _third = df[_dig_keep].rename(columns={
+        "touch_idx": "_t3", "team": "third_team",
+        "action": "third_action", "player": "third_player",
+    })
+    digs = df[df["action"] == "DIG"].copy()
+    digs["_t2"] = digs["touch_idx"] + 1
+    digs["_t3"] = digs["touch_idx"] + 2
+    dmerged = digs.merge(_second, on=["contest_id", "set_num", "rally_id", "_t2"], how="left")
+    dmerged = dmerged.merge(_third,  on=["contest_id", "set_num", "rally_id", "_t3"], how="left")
+    dmerged = dmerged.merge(
+        setter_top[["contest_id", "team", "player", "_is_setter"]].rename(
+            columns={"player": "second_player"}),
+        on=["contest_id", "team", "second_player"], how="left",
+    )
+    dmerged["_is_setter"] = dmerged["_is_setter"].fillna(False).astype(bool)
+
+    _dig_last_idx    = dmerged["rally_total_touches"].fillna(0).astype(int) - 1
+    _dig_rally_us    = dmerged["rally_winner_side"] == dmerged["team"]
+    _dig_terminal    = dmerged["rally_terminal_type"]
+    _dig_setter_2nd  = (
+        (dmerged["second_action"] == "SET")
+        & (dmerged["second_team"] == dmerged["team"])
+        & dmerged["_is_setter"]
+    )
+    _dig_2nd_our_atk = (
+        (dmerged["second_action"] == "ATTACK") & (dmerged["second_team"] == dmerged["team"])
+    )
+    _dig_2nd_terminal = (dmerged["_t2"] == _dig_last_idx)
+    _dig_direct_kill = (
+        _dig_2nd_our_atk & _dig_2nd_terminal
+        & _dig_rally_us & (_dig_terminal == "KILL")
+    )
+    _dig_3rd_our_atk = (
+        (dmerged["third_action"] == "ATTACK") & (dmerged["third_team"] == dmerged["team"])
+    )
+    _dig_3rd_terminal = (dmerged["_t3"] == _dig_last_idx)
+    _dig_trans_kill = (
+        _dig_setter_2nd & _dig_3rd_our_atk & _dig_3rd_terminal
+        & _dig_rally_us & (_dig_terminal == "KILL")
+    )
+    _dig_good = _dig_setter_2nd & _dig_3rd_our_atk & ~_dig_3rd_terminal
+
+    _dq = pd.Series("bad", index=dmerged.index, dtype=object)
+    _dq[_dig_good]        = "good"
+    _dq[_dig_direct_kill] = "great"
+    _dq[_dig_trans_kill]  = "great"
+    dmerged["q"] = _dq
+    dig_grp = (
+        dmerged.groupby(["contest_id", "set_num", "player_key", "school_key"])["q"]
+        .value_counts().unstack(fill_value=0)
+    )
+    for c in ("great", "good", "bad"):
+        if c not in dig_grp.columns:
+            dig_grp[c] = 0
+    dig_grp["total"] = dig_grp[["great", "good", "bad"]].sum(axis=1)
+    print(f"[pbpqm]   {len(dig_grp):,} dig (player,game,set) entries")
+
     # ── Assemble nested JSON ──────────────────────────────────────────
     print("[pbpqm] assembling output …")
     # out[contest_id][set_num][player_key|school_key] = { srv, rcv, atk, set }
@@ -300,6 +392,7 @@ def main() -> None:
     add(atk_grp,   "atk", lambda r: [int(r["attempts"]), int(r["kills"]), int(r["errors"])])
     add(set_grp,   "set", lambda r: [int(r["attempts"]), int(r["assists"]), int(r["errors"])])
     add(hos_grp,   "hos", lambda r: [int(r["attempts"]), int(r["kills"]), int(r["errors"])])
+    add(dig_grp,   "dig", lambda r: [int(r["total"]), int(r["great"]), int(r["good"]), int(r["bad"])])
 
     out_path.parent.mkdir(parents=True, exist_ok=True)
     with out_path.open("w", encoding="utf-8") as f:

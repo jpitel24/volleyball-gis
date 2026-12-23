@@ -111,6 +111,63 @@ export function BlockCell({ value, sets, totals }) {
   );
 }
 
+// DIG+ (GREAT% only — "transition kill rate"): fraction of digs that
+// led to a KILL by us within the next two touches (direct-attack kill
+// on 2nd touch OR setter-on-2nd + kill on 3rd). Tiers calibrated to
+// the 2026 qualified distribution: avg 20%, top decile ~35%.
+export function DigEffCell({ dq }) {
+  if (!dq || (dq.total || 0) === 0) {
+    return <td style={{ textAlign: 'right', opacity: 0.5 }}>—</td>;
+  }
+  let color;
+  if      (dq.greatPct >= 0.35) color = 'var(--green)';
+  else if (dq.greatPct >= 0.28) color = 'var(--accent)';
+  else if (dq.greatPct >= 0.20) color = 'var(--yellow)';
+  else                          color = 'var(--red)';
+  const style = dq.qualified ? advQualifiedStyle(color) : advSmallSampleStyle(color);
+  const pct = (k) => Math.round((dq[k] || 0) * 100);
+  const tooltip = [
+    `${dq.total} digs${dq.qualified ? '' : ' (below qualification threshold)'}`,
+    `Great: ${dq.great} (${pct('greatPct')}%) — dig → kill by us within 2 touches`,
+    `Good:  ${dq.good}  (${pct('goodPct')}%)  — setter on 2nd + our attack on 3rd, rally continues`,
+    `Bad:   ${dq.bad}   (${pct('badPct')}%)   — non-setter 2nd, no 3rd-touch attack, or attack errored`,
+  ].join('\n');
+  return (
+    <td style={style} title={tooltip}>
+      {pct('greatPct')}%{dq.qualified ? '' : '*'}
+    </td>
+  );
+}
+
+// DIG% (GREAT + GOOD): fraction of digs that at least kept our offense
+// alive — a kill, or an attack opportunity that didn't score but let
+// the rally continue. Higher bar than DIG+ because GOOD is roughly 2x
+// GREAT in volume; tiers scale up accordingly.
+export function DigPctCell({ dq }) {
+  if (!dq || (dq.total || 0) === 0 || dq.effectivePct == null) {
+    return <td style={{ textAlign: 'right', opacity: 0.5 }}>—</td>;
+  }
+  let color;
+  if      (dq.effectivePct >= 0.65) color = 'var(--green)';
+  else if (dq.effectivePct >= 0.55) color = 'var(--accent)';
+  else if (dq.effectivePct >= 0.45) color = 'var(--yellow)';
+  else                              color = 'var(--red)';
+  const style = dq.qualified ? advQualifiedStyle(color) : advSmallSampleStyle(color);
+  const pct = (k) => Math.round((dq[k] || 0) * 100);
+  const tooltip = [
+    `${dq.total} digs${dq.qualified ? '' : ' (below qualification threshold)'}`,
+    `Effective: ${dq.great + dq.good} (${pct('effectivePct')}%) — great + good (dig kept us in attacking shape)`,
+    `  Great: ${dq.great} (${pct('greatPct')}%) — kill by us within 2 touches`,
+    `  Good:  ${dq.good}  (${pct('goodPct')}%)  — setter + attack, rally continues`,
+    `Bad:    ${dq.bad}   (${pct('badPct')}%)   — defense recovered but offense didn't materialize`,
+  ].join('\n');
+  return (
+    <td style={style} title={tooltip}>
+      {pct('effectivePct')}%{dq.qualified ? '' : '*'}
+    </td>
+  );
+}
+
 // SET HIT%: hitting % off this setter — (kills − errors) / attempts,
 // counted over ATTACK touches that followed this player's SET touches.
 // Measures how effectively the setter's hitters converted the balls

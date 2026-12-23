@@ -142,24 +142,68 @@ def main() -> None:
     print(f"[digq]   {len(merged):,} dig rows after self-joins")
 
     # ── Step 3: vectorized classification ─────────────────────────────
+    # User's broader spec: a dig is GREAT if it leads to a KILL by us
+    # within the next two touches — either the 2nd touch (dig → direct
+    # kill, rare "down-ball" swing) OR the 3rd touch (dig → set → kill,
+    # the common transition case). GOOD requires the SET on 2nd + ATTACK
+    # on 3rd + rally continues (no kill, no error, no overpass). BAD is
+    # everything else — no setter touch on 2nd, no attack on 3rd, or an
+    # attack that errored (ATTACK_ERROR or BLOCK_KILL against).
     print("[digq] classifying …")
+    rally_won_by_us = (merged["rally_winner_side"] == merged["team"])
+    terminal        = merged["rally_terminal_type"]
+    last_touch_idx  = merged["rally_total_touches"].fillna(0).astype(int) - 1
+
     setter_on_2nd = (
         (merged["second_action"] == "SET")
         & (merged["second_team"] == merged["team"])
         & merged["_is_setter"]
     )
-    third_was_attack = (merged["third_action"] == "ATTACK")
-    rally_won_by_us  = (merged["rally_winner_side"] == merged["team"])
-    rally_won_by_opp = ~rally_won_by_us
-    terminal         = merged["rally_terminal_type"]
+    # Our attack on the 2nd touch after the dig (uncommon — down-ball
+    # swing without a setter). Only counts as GREAT when that attack
+    # itself was the terminal kill.
+    second_our_attack = (
+        (merged["second_action"] == "ATTACK") & (merged["second_team"] == merged["team"])
+    )
+    second_was_terminal = (merged["_t2"] == last_touch_idx)
+    direct_kill = (
+        second_our_attack & second_was_terminal
+        & rally_won_by_us & (terminal == "KILL")
+    )
+
+    # Transition kill: setter on 2nd, our attack on 3rd, attack itself
+    # was the terminal kill. Guarding on the terminal-touch index
+    # prevents a mid-rally non-terminal attack from being credited with
+    # a downstream kill.
+    third_our_attack = (
+        (merged["third_action"] == "ATTACK") & (merged["third_team"] == merged["team"])
+    )
+    third_was_terminal = (merged["_t3"] == last_touch_idx)
+    transition_kill = (
+        setter_on_2nd & third_our_attack & third_was_terminal
+        & rally_won_by_us & (terminal == "KILL")
+    )
+
+    # Transition error: setter on 2nd, our attack on 3rd, attack itself
+    # terminated with our hitting error (ATTACK_ERROR) or got stuffed
+    # (BLOCK_KILL against us).
+    transition_err = (
+        setter_on_2nd & third_our_attack & third_was_terminal & (
+            (terminal == "ATTACK_ERROR")
+            | ((terminal == "BLOCK_KILL") & ~rally_won_by_us)
+        )
+    )
+
+    # GOOD: setter on 2nd, our attack on 3rd, rally continued (no terminal
+    # on the 3rd touch). "The dig was clean enough to run offense; we
+    # just didn't convert immediately."
+    good_cond = setter_on_2nd & third_our_attack & ~third_was_terminal
 
     quality = pd.Series("bad", index=merged.index, dtype=object)
-    quality[setter_on_2nd] = "good"
-
-    setter_attack = setter_on_2nd & third_was_attack
-    quality[setter_attack & rally_won_by_us  & (terminal == "KILL")]         = "great"
-    quality[setter_attack & rally_won_by_opp & (terminal == "BLOCK_KILL")]   = "bad"
-    quality[setter_attack & rally_won_by_opp & (terminal == "ATTACK_ERROR")] = "bad"
+    quality[good_cond]       = "good"
+    quality[direct_kill]     = "great"
+    quality[transition_kill] = "great"
+    # transition_err and all other defaults stay BAD.
 
     merged["quality"] = quality
 
@@ -180,11 +224,14 @@ def main() -> None:
     for col in ("great", "good", "bad"):
         if col not in grouped.columns:
             grouped[col] = 0
-    grouped["total"]     = grouped["great"] + grouped["good"] + grouped["bad"]
-    grouped["greatPct"]  = grouped["great"] / grouped["total"]
-    grouped["goodPct"]   = grouped["good"]  / grouped["total"]
-    grouped["badPct"]    = grouped["bad"]   / grouped["total"]
-    grouped["qualified"] = grouped["total"] >= MIN_DIGS_QUALIFIED
+    grouped["total"]        = grouped["great"] + grouped["good"] + grouped["bad"]
+    grouped["greatPct"]     = grouped["great"] / grouped["total"]
+    grouped["goodPct"]      = grouped["good"]  / grouped["total"]
+    grouped["badPct"]       = grouped["bad"]   / grouped["total"]
+    # Headline efficiency: GREAT% alone (DIG+) vs GREAT+GOOD% (DIG%).
+    # Frontend consumes both independently.
+    grouped["effectivePct"] = (grouped["great"] + grouped["good"]) / grouped["total"]
+    grouped["qualified"]    = grouped["total"] >= MIN_DIGS_QUALIFIED
 
     # ── Step 5: build JSON output ─────────────────────────────────────
     out: dict = {}
@@ -195,15 +242,16 @@ def main() -> None:
             continue
         key = f"{pk}|{sk}|{year}"
         out[key] = {
-            "total":     int(row["total"]),
-            "great":     int(row["great"]),
-            "good":      int(row["good"]),
-            "bad":       int(row["bad"]),
-            "greatPct":  round(float(row["greatPct"]), 4),
-            "goodPct":   round(float(row["goodPct"]),  4),
-            "badPct":    round(float(row["badPct"]),   4),
-            "qualified": bool(row["qualified"]),
-            "school":    row["digger_school"],
+            "total":        int(row["total"]),
+            "great":        int(row["great"]),
+            "good":         int(row["good"]),
+            "bad":          int(row["bad"]),
+            "greatPct":     round(float(row["greatPct"]),     4),
+            "goodPct":      round(float(row["goodPct"]),      4),
+            "badPct":       round(float(row["badPct"]),       4),
+            "effectivePct": round(float(row["effectivePct"]), 4),
+            "qualified":    bool(row["qualified"]),
+            "school":       row["digger_school"],
         }
 
     out_path.parent.mkdir(parents=True, exist_ok=True)

@@ -14,11 +14,13 @@
 import { posColor, pgisLabel, COL_TIPS } from '../lib/gis.js';
 import TeamChip from './TeamChip.jsx';
 import { RecCell as RecLeaderCell, ServeCell as SrvLeaderCell,
-         SetCell as SetHitLeaderCell, BlockCell as BlkLeaderCell } from './QualityCells.jsx';
+         SetCell as SetHitLeaderCell, BlockCell as BlkLeaderCell,
+         DigEffCell, DigPctCell } from './QualityCells.jsx';
 
 // Re-exported so pages that imported these from SeasonStatsTable keep
 // working after the move to QualityCells.
-export { RecLeaderCell, SrvLeaderCell, SetHitLeaderCell, BlkLeaderCell };
+export { RecLeaderCell, SrvLeaderCell, SetHitLeaderCell, BlkLeaderCell,
+         DigEffCell, DigPctCell };
 
 export function fmt(v, d = 2) {
   if (v == null || !Number.isFinite(v)) return '—';
@@ -67,6 +69,8 @@ export default function SeasonStatsTable({ rows, showTeam = true, showYear = tru
             <th style={{ textAlign: 'right' }} title={COL_TIPS['SRV+']}>SRV+</th>
             <th style={{ textAlign: 'right' }} title={COL_TIPS['SET HIT%']}>SET HIT%</th>
             <th style={{ textAlign: 'right' }} title={COL_TIPS['BLK+']}>BLK+</th>
+            <th style={{ textAlign: 'right' }} title={COL_TIPS['DIG+']}>DIG+</th>
+            <th style={{ textAlign: 'right' }} title={COL_TIPS['DIG%']}>DIG%</th>
             <th style={{ textAlign: 'right', opacity: 0.6 }} title={COL_TIPS['T50 G']}>T50 G</th>
             <th style={{ textAlign: 'right', opacity: 0.6 }} title={COL_TIPS['T50 GIS+/S']}>T50 GIS+/S</th>
             <th style={{ textAlign: 'right', opacity: 0.6 }} title={COL_TIPS['T50 pGIS']}>T50 pGIS</th>
@@ -89,6 +93,8 @@ export default function SeasonStatsTable({ rows, showTeam = true, showYear = tru
               <SrvLeaderCell sq={r.srvQuality} />
               <SetHitLeaderCell sq={r.setQuality} />
               <BlkLeaderCell value={r.blockEffPerSet} sets={r.sets} totals={r.totals} />
+              <DigEffCell dq={r.digQuality} />
+              <DigPctCell dq={r.digQuality} />
               <td style={{ textAlign: 'right', opacity: 0.7 }}>{r.t50 ? r.t50.games : '—'}</td>
               <td style={{ textAlign: 'right', opacity: 0.7, color: 'var(--gisplus)' }}>{r.t50 ? fmt(r.t50.gisPlus) : '—'}</td>
               <td style={{ textAlign: 'right', opacity: 0.7 }}>

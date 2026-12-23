@@ -6,7 +6,8 @@ import { useStickyYear } from '../lib/useStickyYear.js';
 import { getUrlFilter, useSyncUrlFilter } from '../lib/urlFilters.js';
 import TeamChip from './TeamChip.jsx';
 import { RecCell as RecLeaderCell, ServeCell as SrvLeaderCell,
-         SetCell as SetHitLeaderCell, BlockCell as BlkLeaderCell } from './QualityCells.jsx';
+         SetCell as SetHitLeaderCell, BlockCell as BlkLeaderCell,
+         DigEffCell, DigPctCell } from './QualityCells.jsx';
 
 const MAX_RESULTS = 100;
 
@@ -45,6 +46,8 @@ const SORT_OPTIONS = [
   { id: 'srv',        label: 'SRV+' },
   { id: 'setHit',     label: 'SET HIT%' },
   { id: 'blk',        label: 'BLK+' },
+  { id: 'digPlus',    label: 'DIG+' },
+  { id: 'digPct',     label: 'DIG%' },
 ];
 
 function fmt(v, d = 2) {
@@ -110,6 +113,7 @@ function buildRows(players, year) {
         recQuality:     s.recQuality,
         srvQuality:     s.srvQuality,
         setQuality:     s.setQuality,
+        digQuality:     s.digQuality,
         blockEffPerSet: s.blockEffPerSet,
       });
     }
@@ -118,7 +122,7 @@ function buildRows(players, year) {
 }
 
 export default function SeasonLookup() {
-  const { pgisTables, rpiByYear, receptionQuality, serveQuality, setQuality, loading } = useData();
+  const { pgisTables, rpiByYear, receptionQuality, serveQuality, setQuality, digQuality, loading } = useData();
   const [index, setIndex]            = useState(null);
   const [indexErr, setIndexErr]      = useState(null);
   const [buildingIndex, setBuilding] = useState(false);
@@ -169,11 +173,11 @@ export default function SeasonLookup() {
     if (loading || !pgisTables) return;
     let cancelled = false;
     setBuilding(true);
-    loadPlayerIndex(pgisTables, rpiByYear, receptionQuality, serveQuality, setQuality)
+    loadPlayerIndex(pgisTables, rpiByYear, receptionQuality, serveQuality, setQuality, digQuality)
       .then(idx => { if (!cancelled) { setIndex(idx); setBuilding(false); } })
       .catch(err => { if (!cancelled) { setIndexErr(err?.message || String(err)); setBuilding(false); } });
     return () => { cancelled = true; };
-  }, [loading, pgisTables, rpiByYear, receptionQuality, serveQuality, setQuality]);
+  }, [loading, pgisTables, rpiByYear, receptionQuality, serveQuality, setQuality, digQuality]);
 
   const allRows = useMemo(() => {
     if (!index) return [];
@@ -245,6 +249,8 @@ export default function SeasonLookup() {
         if (!Number.isFinite(r.blockEffPerSet) || (r.sets || 0) < 50) return -Infinity;
         return r.blockEffPerSet;
       }
+      if (sortBy === 'digPlus') return r.digQuality?.qualified ? r.digQuality.greatPct     : -Infinity;
+      if (sortBy === 'digPct')  return r.digQuality?.qualified ? r.digQuality.effectivePct : -Infinity;
       return 0;
     };
     rows.sort((a, b) => get(b) - get(a));
@@ -722,6 +728,8 @@ export default function SeasonLookup() {
                 <th style={{ textAlign: 'right' }} title={COL_TIPS['SRV+']}>SRV+</th>
                 <th style={{ textAlign: 'right' }} title={COL_TIPS['SET HIT%']}>SET HIT%</th>
                 <th style={{ textAlign: 'right' }} title={COL_TIPS['BLK+']}>BLK+</th>
+                <th style={{ textAlign: 'right' }} title={COL_TIPS['DIG+']}>DIG+</th>
+                <th style={{ textAlign: 'right' }} title={COL_TIPS['DIG%']}>DIG%</th>
                 <th style={{ textAlign: 'right', opacity: 0.6 }} title={COL_TIPS['T50 G']}>T50 G</th>
                 <th style={{ textAlign: 'right', opacity: 0.6 }} title={COL_TIPS['T50 GIS+/S']}>T50 GIS+/S</th>
                 <th style={{ textAlign: 'right', opacity: 0.6 }} title={COL_TIPS['T50 pGIS']}>T50 pGIS</th>
@@ -744,6 +752,8 @@ export default function SeasonLookup() {
                   <SrvLeaderCell sq={r.srvQuality} />
                   <SetHitLeaderCell sq={r.setQuality} />
                   <BlkLeaderCell value={r.blockEffPerSet} sets={r.sets} totals={r.totals} />
+                  <DigEffCell dq={r.digQuality} />
+                  <DigPctCell dq={r.digQuality} />
                   <td style={{ textAlign: 'right', opacity: 0.7 }}>{r.t50 ? r.t50.games : '—'}</td>
                   <td style={{ textAlign: 'right', opacity: 0.7, color: 'var(--gisplus)' }}>{r.t50 ? fmt(r.t50.gisPlus) : '—'}</td>
                   <td style={{ textAlign: 'right', opacity: 0.7 }}>
